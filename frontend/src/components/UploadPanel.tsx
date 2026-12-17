@@ -198,6 +198,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
               const isVideo = VIDEO_EXT.test(up.filename);
               const isEditing = editingId === up.id;
               const busy = busyId === up.id;
+              const inProgress = up.status === "uploading" || up.status === "downloading";
 
               return (
                 <li
@@ -245,10 +246,18 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                         <div className="flex flex-wrap items-center gap-2">
                           <span
                             className="truncate text-sm font-medium text-[#0d0d0d]"
-                            title={up.filename}
+                            title={up.source_url ? `${up.filename}\n${up.source_url}` : up.filename}
                           >
                             {up.filename}
                           </span>
+                          {up.source_url && (
+                            <span
+                              className="shrink-0 rounded-full bg-[#f4f4f4] px-2 py-0.5 text-[10px] font-medium text-[#5d5d5d]"
+                              title={up.source_url}
+                            >
+                              链接下载
+                            </span>
+                          )}
                           {showOwner && (
                             <span
                               className="shrink-0 rounded-full bg-[#f4f4f4] px-2 py-0.5 text-[10px] font-medium text-[#5d5d5d]"
@@ -260,7 +269,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                           <span
                             className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
                           >
-                            {up.status === "uploading" ? `${meta.label} ${pct}%` : meta.label}
+                            {inProgress ? `${meta.label} ${pct}%` : meta.label}
                           </span>
                         </div>
                       )}
@@ -284,18 +293,18 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                       <div className="flex shrink-0 items-center gap-0.5">
                         <button
                           type="button"
-                          disabled={busy || up.status === "uploading"}
+                          disabled={busy || inProgress}
                           onClick={() => startRename(up)}
-                          title={up.status === "uploading" ? "上传中无法重命名" : "重命名"}
+                          title={inProgress ? "上传/下载中无法重命名" : "重命名"}
                           className="rounded-full p-2 text-[#8f8f8f] transition hover:bg-[#f0f0f0] hover:text-[#0d0d0d] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
-                          disabled={busy || up.status === "uploading"}
+                          disabled={busy || inProgress}
                           onClick={() => void handleDelete(up)}
-                          title={up.status === "uploading" ? "上传中无法删除" : "删除文件"}
+                          title={inProgress ? "上传/下载中无法删除" : "删除文件"}
                           className="rounded-full p-2 text-[#8f8f8f] transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -304,7 +313,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                     )}
                   </div>
 
-                  {up.status === "uploading" && (
+                  {inProgress && (
                     <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-[#ececec]">
                       <div
                         className="h-full rounded-full bg-[#0d0d0d] transition-[width] duration-200"

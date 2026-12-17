@@ -13,6 +13,7 @@ from app.auth import AuthManager
 from app.config import FRONTEND_DIST_DIR, UserConfig
 from app.manager import ServiceManager
 from app.routes.auth import router as auth_router
+from app.routes.downloads import router as downloads_router
 from app.routes.health import router as health_router
 from app.routes.tasks import router as tasks_router
 from app.routes.uploads import router as uploads_router
@@ -50,6 +51,7 @@ def create_app(cfg: dict[str, Any], users: list[UserConfig]) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(health_router)
     app.include_router(uploads_router)
+    app.include_router(downloads_router)
     app.include_router(tasks_router)
 
     @app.websocket("/ws")

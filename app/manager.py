@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import queue
 import re
+import shutil
 import threading
 import time
+import urllib.parse
 import uuid
 from dataclasses import asdict
 from pathlib import Path
@@ -74,9 +76,13 @@ class ServiceManager:
         self.cancelled_ids: set[str] = set()
         self.active_task_id: str | None = None
 
+        self.download_queue: queue.Queue[str] = queue.Queue()
+        self._download_jobs: dict[str, str] = {}
+
         self._stop_event = threading.Event()
         self._worker: threading.Thread | None = None
         self._reaper: threading.Thread | None = None
+        self._download_worker: threading.Thread | None = None
 
         DEFAULT_IN_DIR.mkdir(parents=True, exist_ok=True)
         DEFAULT_OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -106,6 +112,10 @@ class ServiceManager:
         self._worker.start()
         self._reaper = threading.Thread(target=self._reaper_loop, daemon=True, name="v2t-reaper")
         self._reaper.start()
+        self._download_worker = threading.Thread(
+            target=self._download_worker_loop, daemon=True, name="v2t-downloader"
+        )
+        self._download_worker.start()
         if self._pending_requeue:
             with self.lock:
                 pending = list(self._pending_requeue)
@@ -118,10 +128,13 @@ class ServiceManager:
     def stop(self) -> None:
         self._stop_event.set()
         self.work_queue.put("__STOP__")
+        self.download_queue.put("__STOP__")
         if self._worker and self._worker.is_alive():
             self._worker.join(timeout=3)
         if self._reaper and self._reaper.is_alive():
             self._reaper.join(timeout=2)
+        if self._download_worker and self._download_worker.is_alive():
+            self._download_worker.join(timeout=2)
 
     def _reaper_loop(self) -> None:
         """Mark uploads whose client vanished mid-upload as failed."""
@@ -152,6 +165,10 @@ class ServiceManager:
                         if rec.status == "uploading":
                             rec.status = "failed"
                             rec.error = "服务重启，上传已中断"
+                            rec.finished_at = now_iso()
+                        elif rec.status == "downloading":
+                            rec.status = "failed"
+                            rec.error = "服务重启，下载已中断"
                             rec.finished_at = now_iso()
                         self.uploads[rec.id] = rec
                         self.upload_order.append(rec.id)
@@ -210,6 +227,7 @@ class ServiceManager:
             queued_count = sum(1 for t in tasks if t.status in {"queued", "waiting_upload"})
             running_count = sum(1 for t in tasks if t.status in {"extracting", "transcribing"})
             uploading_count = sum(1 for u in uploads if u.status == "uploading")
+            downloading_count = sum(1 for u in uploads if u.status == "downloading")
             active_id = self.active_task_id
             if scope is not None and active_id is not None:
                 active_task = self.tasks.get(active_id)
@@ -225,6 +243,7 @@ class ServiceManager:
             "queued_count": queued_count,
             "running_count": running_count,
             "uploading_count": uploading_count,
+            "downloading_count": downloading_count,
             "active_task_id": active_id,
             "base_dir": str(BASE_DIR),
             "default_in_dir": str(DEFAULT_IN_DIR),
@@ -293,8 +312,8 @@ class ServiceManager:
             rec = self.uploads.get(upload_id)
             if not rec or not _owned(rec.owner, scope):
                 raise HTTPException(status_code=404, detail="上传文件不存在")
-            if rec.status == "uploading":
-                raise HTTPException(status_code=409, detail="文件正在上传中，无法重命名")
+            if rec.status in {"uploading", "downloading"}:
+                raise HTTPException(status_code=409, detail="文件正在上传或下载中，无法重命名")
             old_ext = Path(rec.filename).suffix
             if old_ext and not Path(cleaned).suffix:
                 cleaned = f"{cleaned}{old_ext}"
@@ -305,6 +324,239 @@ class ServiceManager:
             pub = rec.to_public()
         self.ws.send_upload(pub)
         return rec
+
+    # ------------------------------------------------------------------ downloads (yt-dlp)
+    @staticmethod
+    def _validate_download_url(url: str) -> str:
+        cleaned = url.strip()
+        parsed = urllib.parse.urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise HTTPException(status_code=400, detail="请输入有效的 http/https 视频链接")
+        return cleaned
+
+    @staticmethod
+    def _short_ytdlp_error(exc: Exception) -> str:
+        msg = " ".join(str(exc).replace("ERROR: ", "").split())
+        return msg[:300] or exc.__class__.__name__
+
+    def _extract_download_info(self, url: str) -> dict[str, Any]:
+        from yt_dlp import YoutubeDL
+
+        opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "skip_download": True,
+            "noplaylist": True,
+            "socket_timeout": 30,
+        }
+        try:
+            with YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400, detail=f"解析视频链接失败: {self._short_ytdlp_error(exc)}"
+            ) from exc
+        if not isinstance(info, dict):
+            raise HTTPException(status_code=400, detail="解析视频链接失败: 未获取到视频信息")
+        if info.get("_type") == "playlist" or "entries" in info:
+            entries = [e for e in (info.get("entries") or []) if isinstance(e, dict)]
+            if not entries:
+                raise HTTPException(status_code=400, detail="该链接中没有可下载的视频")
+            info = entries[0]
+        return info
+
+    def start_download(self, url: str, owner: str) -> UploadRecord:
+        cleaned = self._validate_download_url(url)
+        info = self._extract_download_info(cleaned)
+
+        title = str(info.get("title") or "video").strip() or "video"
+        base = sanitize_filename(title)
+        if base.lower().endswith(".m4a"):
+            base = base[:-4]
+        filename = f"{base}.m4a"
+        if len(filename) > 180:
+            filename = f"{base[:170]}.m4a"
+
+        duration = info.get("duration")
+        try:
+            duration_val = float(duration) if duration is not None else None
+        except (TypeError, ValueError):
+            duration_val = None
+
+        try:
+            size_val = max(0, int(info.get("filesize") or info.get("filesize_approx") or 0))
+        except (TypeError, ValueError):
+            size_val = 0
+
+        job_url = str(info.get("webpage_url") or cleaned)
+
+        upload_id = uuid.uuid4().hex[:12]
+        inbox = user_inbox_dir(owner)
+        inbox.mkdir(parents=True, exist_ok=True)
+        stored_path = inbox / f"{uuid.uuid4()}.m4a"
+        rec = UploadRecord(
+            id=upload_id,
+            filename=filename,
+            stored_path=str(stored_path),
+            status="downloading",
+            file_size_bytes=size_val,
+            uploaded_bytes=0,
+            progress_percent=0,
+            created_at=now_iso(),
+            audio_duration_seconds=duration_val,
+            owner=owner,
+            source_url=cleaned,
+        )
+        with self.lock:
+            self.uploads[upload_id] = rec
+            self.upload_order.append(upload_id)
+            self._download_jobs[upload_id] = job_url
+            self._upload_last_push[upload_id] = (time.monotonic(), 0)
+            self._save_uploads_locked()
+        self.ws.send_upload(rec.to_public())
+        self._broadcast_health()
+        self.download_queue.put(upload_id)
+        return rec
+
+    def update_download_progress(
+        self,
+        upload_id: str,
+        downloaded_bytes: int,
+        total_bytes: int = 0,
+        *,
+        force: bool = False,
+        postprocess: bool = False,
+    ) -> None:
+        public_data: dict[str, Any] | None = None
+        waiting_tasks: list[dict[str, Any]] = []
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            if not rec or rec.status != "downloading":
+                return
+            if downloaded_bytes > 0:
+                rec.uploaded_bytes = downloaded_bytes
+            if total_bytes > 0:
+                rec.file_size_bytes = total_bytes
+            if postprocess:
+                rec.progress_percent = 99
+            elif rec.file_size_bytes > 0:
+                rec.progress_percent = min(99, int(rec.uploaded_bytes * 100 / rec.file_size_bytes))
+            elif rec.uploaded_bytes > 0:
+                rec.progress_percent = max(rec.progress_percent, 50)
+            now_mono = time.monotonic()
+            last_ts, last_pct = self._upload_last_push.get(upload_id, (0.0, -1))
+            if force or (rec.progress_percent - last_pct >= 2) or (now_mono - last_ts >= 0.35):
+                self._upload_last_push[upload_id] = (now_mono, rec.progress_percent)
+                public_data = rec.to_public()
+                for tid in self.task_order:
+                    t = self.tasks.get(tid)
+                    if t and t.upload_id == upload_id and t.status == "waiting_upload":
+                        t.stage_message = f"等待文件下载 ({rec.progress_percent}%)..."
+                        waiting_tasks.append(t.to_public())
+        if public_data is not None:
+            self.ws.send_upload(public_data)
+            for t_pub in waiting_tasks:
+                self.ws.send_task(t_pub)
+
+    def _download_worker_loop(self) -> None:
+        while not self._stop_event.is_set():
+            upload_id = self.download_queue.get()
+            if upload_id == "__STOP__":
+                self.download_queue.task_done()
+                break
+            try:
+                self._process_download(upload_id)
+            except Exception as exc:  # safety net
+                self.mark_upload_failed(upload_id, f"下载失败: {self._short_ytdlp_error(exc)}")
+            finally:
+                self.download_queue.task_done()
+
+    def _process_download(self, upload_id: str) -> None:
+        from yt_dlp import YoutubeDL
+
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            url = self._download_jobs.get(upload_id)
+        if not rec or not url:
+            return
+
+        stored = Path(rec.stored_path)
+        stem = stored.stem
+        out_dir = stored.parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        def progress_hook(d: dict[str, Any]) -> None:
+            status = d.get("status")
+            if status == "downloading":
+                downloaded = int(d.get("downloaded_bytes") or 0)
+                total = int(d.get("total_bytes") or d.get("total_bytes_estimate") or 0)
+                self.update_download_progress(upload_id, downloaded, total)
+            elif status == "finished":
+                total = int(d.get("total_bytes") or d.get("downloaded_bytes") or 0)
+                if total > 0:
+                    self.update_download_progress(upload_id, total, total, force=True)
+                else:
+                    self.update_download_progress(upload_id, 0, 0, force=True, postprocess=True)
+
+        def pp_hook(d: dict[str, Any]) -> None:
+            if d.get("status") == "started":
+                self.update_download_progress(upload_id, 0, 0, force=True, postprocess=True)
+
+        opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "noplaylist": True,
+            "format": "bestaudio/best",
+            "outtmpl": {"default": str(out_dir / f"{stem}.%(ext)s")},
+            "postprocessors": [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "m4a",
+                    "preferredquality": "0",
+                }
+            ],
+            "progress_hooks": [progress_hook],
+            "postprocessor_hooks": [pp_hook],
+            "socket_timeout": 30,
+            "retries": 3,
+        }
+
+        try:
+            with YoutubeDL(opts) as ydl:
+                ydl.extract_info(url, download=True)
+
+            candidates = [
+                p
+                for p in out_dir.glob(f"{stem}.*")
+                if p.is_file() and p.suffix.lower() not in {".part", ".ytdl", ".temp"}
+            ]
+            final = next((p for p in candidates if p.suffix.lower() == ".m4a"), None)
+            if final is None and candidates:
+                final = candidates[0]
+            if final is None:
+                raise RuntimeError("下载完成但未找到输出音频文件")
+
+            size = final.stat().st_size
+            with self.lock:
+                latest = self.uploads.get(upload_id)
+                if latest is None:
+                    raise RuntimeError("下载记录已不存在")
+                latest.stored_path = str(final)
+            # mark_upload_ready() probes duration, marks ready and wakes tasks waiting on this file
+            self.mark_upload_ready(upload_id, size)
+        except Exception:
+            for p in out_dir.glob(f"{stem}.*"):
+                try:
+                    if p.is_file():
+                        p.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            raise
+        finally:
+            with self.lock:
+                self._download_jobs.pop(upload_id, None)
 
     def update_upload_progress(self, upload_id: str, uploaded_bytes: int) -> None:
         should_push = False
@@ -410,8 +662,8 @@ class ServiceManager:
             rec = self.uploads.get(upload_id)
             if not rec or not _owned(rec.owner, scope):
                 raise HTTPException(status_code=404, detail="上传文件不存在")
-            if rec.status == "uploading":
-                raise HTTPException(status_code=409, detail="文件正在上传中，无法删除")
+            if rec.status in {"uploading", "downloading"}:
+                raise HTTPException(status_code=409, detail="文件正在上传或下载中，无法删除")
             in_use = any(
                 t.upload_id == upload_id
                 and t.status in {"waiting_upload", "queued", "extracting", "transcribing"}

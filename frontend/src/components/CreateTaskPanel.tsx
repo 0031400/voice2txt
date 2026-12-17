@@ -30,7 +30,7 @@ const FORMAT_META: Record<TaskFormat, { label: string; hint: string; icon: typeo
 
 const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
-type StatusFilter = "all" | "ready" | "uploading";
+type StatusFilter = "all" | "ready" | "uploading" | "downloading";
 
 export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
   const [selectedUploadIds, setSelectedUploadIds] = useState<Set<string>>(new Set());
@@ -55,7 +55,14 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
     () => selectableUploads.filter((u) => u.status === "ready").length,
     [selectableUploads],
   );
-  const uploadingCount = selectableUploads.length - readyCount;
+  const uploadingCount = useMemo(
+    () => selectableUploads.filter((u) => u.status === "uploading").length,
+    [selectableUploads],
+  );
+  const downloadingCount = useMemo(
+    () => selectableUploads.filter((u) => u.status === "downloading").length,
+    [selectableUploads],
+  );
 
   const owners = useMemo(
     () =>
@@ -70,6 +77,7 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
     return selectableUploads.filter((u) => {
       if (statusFilter === "ready" && u.status !== "ready") return false;
       if (statusFilter === "uploading" && u.status !== "uploading") return false;
+      if (statusFilter === "downloading" && u.status !== "downloading") return false;
       if (isAdmin && ownerFilter !== "all" && u.owner !== ownerFilter) return false;
       if (q && !`${u.filename} ${u.owner}`.toLowerCase().includes(q)) return false;
       return true;
@@ -222,6 +230,14 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
                     onClick={() => setStatusFilter("uploading")}
                   />
                 )}
+                {downloadingCount > 0 && (
+                  <FilterPill
+                    active={statusFilter === "downloading"}
+                    label="下载中"
+                    count={downloadingCount}
+                    onClick={() => setStatusFilter("downloading")}
+                  />
+                )}
               </div>
 
               {isAdmin && owners.length > 0 && (
@@ -351,6 +367,10 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
                           <span className="shrink-0 rounded-full border border-amber-100 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
                             上传中 {up.progress_percent}%
                           </span>
+                        ) : up.status === "downloading" ? (
+                          <span className="shrink-0 rounded-full border border-sky-100 bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-700">
+                            下载中 {up.progress_percent}%
+                          </span>
                         ) : (
                           <span className="hidden shrink-0 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 sm:inline">
                             已就绪
@@ -369,9 +389,11 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
                 <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="font-medium text-[#0d0d0d]">
                     已选 {selectedUploads.length} 个文件
-                    {selectedUploads.some((u) => u.status === "uploading") && (
+                    {selectedUploads.some(
+                      (u) => u.status === "uploading" || u.status === "downloading",
+                    ) && (
                       <span className="ml-2 font-normal text-amber-700">
-                        （含上传中的文件，传完自动开始）
+                        （含上传中 / 下载中的文件，完成后自动开始）
                       </span>
                     )}
                   </span>

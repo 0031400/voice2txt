@@ -94,6 +94,10 @@ export const UPLOAD_STATUS_META: Record<
     label: "上传中",
     badgeClass: "bg-amber-50 text-amber-700 border-amber-100",
   },
+  downloading: {
+    label: "下载中",
+    badgeClass: "bg-sky-50 text-sky-700 border-sky-100",
+  },
   ready: {
     label: "已就绪",
     badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-100",

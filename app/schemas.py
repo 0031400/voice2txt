@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 TaskFormat = Literal["txt", "srt", "json"]
-UploadStatus = Literal["uploading", "ready", "failed"]
+UploadStatus = Literal["uploading", "downloading", "ready", "failed"]
 TaskStatus = Literal[
     "waiting_upload",
     "queued",
@@ -32,6 +32,7 @@ class UploadRecord:
     audio_duration_seconds: float | None = None
     error: str | None = None
     owner: str = ""
+    source_url: str = ""
 
     def to_public(self) -> dict[str, Any]:
         data = asdict(self)
@@ -85,6 +86,10 @@ class InitUploadRequest(BaseModel):
 
 class RenameUploadRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=255)
+
+
+class DownloadRequest(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048)
 
 
 class CreateTasksRequest(BaseModel):

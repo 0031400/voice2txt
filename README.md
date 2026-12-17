@@ -19,6 +19,7 @@ voice2txt/
 │       ├── auth.py         # 登录 / 登出 / 当前用户
 │       ├── health.py       # GET  /api/health
 │       ├── uploads.py      # 上传初始化 / 二进制流式上传 / 列表 / 重命名 / 删除
+│       ├── downloads.py    # POST /api/downloads（yt-dlp 服务端下载音频）
 │       └── tasks.py        # 任务创建、查询、结果、下载、重转、删除
 ├── frontend/               # 前端（React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + React Router + Yarn）
 │   └── src/
@@ -37,6 +38,7 @@ voice2txt/
 │           ├── TopStatus.tsx        # 顶部右侧状态条（WebSocket 连接、模型状态、队列计数）
 │           ├── PageHeader.tsx       # 页面标题与右侧统计
 │           ├── UploadPanel.tsx      # 拖拽/选择上传、实时进度、重命名、删除
+│           ├── DownloadPanel.tsx    # 粘贴视频链接，服务端 yt-dlp 下载音频
 │           ├── CreateTaskPanel.tsx  # 从文件列表勾选文件（含上传中）+ 转写参数
 │           ├── TaskList.tsx         # 任务队列与筛选
 │           ├── TaskCard.tsx         # 单个任务进度/结果/操作
@@ -128,6 +130,10 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
   - 文件列表支持**重命名**（仅修改显示名称，不改变磁盘上的 uuid 文件）与**删除**（同时删除磁盘文件），文件所有者与管理员均可操作
   - 上传过程中即可在「新建任务」中勾选该文件，任务会进入 `waiting_upload` 状态并在上传完成后自动开始转写
   - 客户端断开或长时间无数据的上传会被自动标记为失败并清理
+- **链接下载音频（yt-dlp）**：
+  - 在上传任务列表页粘贴视频链接（如 Bilibili `https://www.bilibili.com/video/BV...`），服务端使用 yt-dlp Python API（`yt_dlp.YoutubeDL`）解析视频并仅下载最佳音轨，经 ffmpeg 提取为 M4A
+  - 保存位置与上传一致：`in/<用户名>/<uuid>.m4a`，显示名称为视频标题 + `.m4a`；记录 `source_url`；下载进度经 WebSocket `upload_updated` 实时推送，状态为 `downloading`，完成后转为 `ready`
+  - 下载中的文件同样可以在「新建任务」中勾选，任务会等待下载完成后自动开始；下载中不可重命名/删除；服务重启时未完成的下载标记为失败
 - **新建任务**：只能从文件列表（已上传的文件，含正在上传的）中选择；文件较多时支持按文件名/所属用户搜索、按状态（全部/已就绪/上传中）与所属用户（admin）筛选、可滚动文件列表、「全选筛选结果」、已选文件标签汇总与逐个移除
 - **转写参数**：输出格式 `txt / srt / json`、TXT 句级时间戳、热词、批处理时长
 - **转换任务列表**：每个任务默认单行展示，右侧为「查看结果 / 下载 / 重新转写 / 删除」操作按钮；每页 10 条，支持上一页/下一页、页码按钮、跳转到指定页，以及按创建时间倒序/正序切换
@@ -149,6 +155,7 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
 | GET | `/api/uploads` | 文件列表（普通用户仅自己的，admin 为全部） |
 | POST | `/api/uploads/{id}/rename` | 重命名 `{filename}`（仅改显示名称；所有者/admin） |
 | DELETE | `/api/uploads/{id}` | 删除文件及磁盘上的 uuid 文件（所有者/admin） |
+| POST | `/api/downloads` | 创建链接下载 `{url}`，返回 `upload` 记录（状态 `downloading`），后台线程用 yt-dlp 下载音频到 `in/<用户名>/<uuid>.m4a` |
 | POST | `/api/tasks` | 创建任务 `{upload_ids, format, timestamps, hotword, batch_size_s}`；只能选择文件列表中的文件，结果输出到 `out/<创建者用户名>/` |
 | GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务（普通用户仅自己的） |
 | GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件（支持 `?token=`） |

@@ -7,7 +7,7 @@ export interface UserInfo {
 
 export type TaskFormat = "txt" | "srt" | "json";
 
-export type UploadStatus = "uploading" | "ready" | "failed";
+export type UploadStatus = "uploading" | "downloading" | "ready" | "failed";
 
 export type TaskStatus =
   | "waiting_upload"
@@ -27,6 +27,7 @@ export interface HealthInfo {
   queued_count: number;
   running_count: number;
   uploading_count: number;
+  downloading_count: number;
   active_task_id: string | null;
   base_dir: string;
   default_in_dir: string;
@@ -46,6 +47,7 @@ export interface UploadRecord {
   audio_duration_seconds: number | null;
   error: string | null;
   owner: string;
+  source_url: string;
   file_exists: boolean;
 }
 

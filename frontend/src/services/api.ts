@@ -155,6 +155,14 @@ export function deleteUpload(uploadId: string): Promise<{ ok: boolean }> {
   });
 }
 
+export function createDownload(url: string): Promise<{ upload: UploadRecord }> {
+  return requestJson<{ upload: UploadRecord }>("/api/downloads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+}
+
 export interface CreateTasksPayload {
   upload_ids: string[];
   format: TaskFormat;

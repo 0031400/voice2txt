@@ -52,6 +52,7 @@ export function TopStatus({ wsState, health }: TopStatusProps) {
           <span className="hidden items-center gap-1.5 lg:inline-flex">
             队列 {health.queued_count} · 运行 {health.running_count}
             {health.uploading_count > 0 ? ` · 上传中 ${health.uploading_count}` : ""}
+            {health.downloading_count > 0 ? ` · 下载中 ${health.downloading_count}` : ""}
           </span>
         </>
       )}
