@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -19,14 +18,8 @@ from app.routes.uploads import router as uploads_router
 from app.ws import ConnectionManager
 
 
-def create_app(engine_cfg: dict[str, Any] | None = None) -> FastAPI:
-    cfg = engine_cfg or {
-        "device": os.environ.get("VOICE2TXT_DEVICE", "auto"),
-        "ncpu": int(os.environ.get("VOICE2TXT_NCPU", "0")) or (os.cpu_count() or 4),
-        "check_remote": os.environ.get("VOICE2TXT_CHECK_REMOTE", "0") == "1",
-        "offline": os.environ.get("VOICE2TXT_OFFLINE", "0") == "1",
-    }
-
+def create_app(cfg: dict[str, Any]) -> FastAPI:
+    """Create the FastAPI app. `cfg` must provide device/ncpu/check_remote/offline."""
     ws_manager = ConnectionManager()
     manager = ServiceManager(cfg, ws_manager)
 

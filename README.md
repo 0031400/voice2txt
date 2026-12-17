@@ -61,10 +61,29 @@ yarn build
 
 ```powershell
 cd D:\file\python\voice2txt
-uv run python server.py --host 127.0.0.1 --port 8000
+uv run python server.py -c config.json
 ```
 
 浏览器打开 http://127.0.0.1:8000 。
+
+服务端所有配置均来自配置文件（`-c` 指定，支持 JSON / TOML；省略 `-c` 时默认读取项目根目录的 `config.json`），不接受其他命令行参数，也不读取任何环境变量。默认 `config.json`：
+
+```json
+{
+  "host": "127.0.0.1",
+  "port": 8000,
+  "device": "auto",
+  "ncpu": 4,
+  "offline": false,
+  "check_remote": false
+}
+```
+
+- `host` / `port`：监听地址与端口
+- `device`：推理设备，`auto`（有 CUDA 用 GPU，否则 CPU）/ `cpu` / `cuda:0`
+- `ncpu`：CPU 推理线程数
+- `offline`：纯离线模式，仅使用本地缓存模型（缺失时报错）
+- `check_remote`：启动时联网校验模型更新（默认关闭，优先直连本地缓存；不能与 `offline` 同时为 `true`）
 
 前端开发模式（热更新，`/api` 与 `/ws` 自动代理到 8000 端口）：
 
@@ -72,8 +91,6 @@ uv run python server.py --host 127.0.0.1 --port 8000
 cd D:\file\python\voice2txt\frontend
 yarn dev
 ```
-
-`server.py` 可选参数：`--device auto|cpu|cuda:0`、`--ncpu N`、`--offline`（纯离线，仅用本地缓存模型）、`--check-remote`（联网检查模型更新，默认跳过）。
 
 ### 方式二：命令行单文件转写
 
