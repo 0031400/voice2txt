@@ -42,7 +42,7 @@ voice2txt/
 │           ├── TaskCard.tsx         # 单个任务进度/结果/操作
 │           └── ResultDrawer.tsx     # 查看结果、复制、下载
 ├── in/                     # 上传文件目录：in/<用户名>/<uuid>.<后缀>
-├── out/                    # 默认输出目录
+├── out/                    # 输出目录：out/<用户名>/
 └── tmp/                    # 任务/上传历史 JSON（已 gitignore）
 ```
 
@@ -112,8 +112,9 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
   - 账号密码写在 `config.json` 的 `users` 中，前端需登录后使用
   - 登录成功后签发 **JWT（HS256）**，有效期 24 小时；签名密钥每次服务启动时随机生成（仅存内存），**服务重启后所有已签发 token 立即失效**，需要重新登录；登出会把该 token 的 `jti` 加入撤销名单
   - 其他接口通过 `Authorization: Bearer <token>` 携带；WebSocket 用 `/ws?token=<token>`；下载链接支持 `?token=<token>`
-  - `user`：只能看到并操作自己的文件与转换任务；自定义输出目录仅管理员可用，任务统一输出到默认 `out/` 目录
-  - `admin`：可以查看与控制所有用户的文件与任务（查看结果/下载/重新转写/删除/重命名/删除文件），可自定义输出目录
+  - `user`：只能看到并操作自己的文件与转换任务
+  - `admin`：可以查看与控制所有用户的文件与任务（查看结果/下载/重新转写/删除/重命名/删除文件）
+  - 输出目录按用户划分：任务结果（含重新转写）始终保存到创建者自己的 `out/<用户名>/` 目录
   - WebSocket 事件按归属过滤：普通用户只会收到自己的上传/任务事件，管理员会收到全部事件
 - **模型常驻**：服务启动时加载一次模型，所有任务复用同一实例，不再重复耗加载时间。
 - **WebSocket 实时进展**（`/ws`）：
@@ -128,7 +129,8 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
   - 上传过程中即可在「新建任务」中勾选该文件，任务会进入 `waiting_upload` 状态并在上传完成后自动开始转写
   - 客户端断开或长时间无数据的上传会被自动标记为失败并清理
 - **新建任务**：只能从文件列表（已上传的文件，含正在上传的）中选择；不再支持任意服务端本机路径
-- **转写参数**：输出格式 `txt / srt / json`、TXT 句级时间戳、热词、批处理时长、管理员可自定义输出目录
+- **转写参数**：输出格式 `txt / srt / json`、TXT 句级时间戳、热词、批处理时长
+- **转换任务列表**：每个任务默认单行展示，右侧为「查看结果 / 下载 / 重新转写 / 删除」操作按钮；每页 10 条，支持上一页/下一页、页码按钮、跳转到指定页，以及按创建时间倒序/正序切换
 - **任务结果**：在线查看、复制全文、下载文件、按相同参数重新转写、删除记录
 - **持久化**：任务与上传记录保存在 `tmp/tasks.json`、`tmp/uploads.json`；服务重启时未完成任务会标记为中断
 
@@ -147,7 +149,7 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
 | GET | `/api/uploads` | 文件列表（普通用户仅自己的，admin 为全部） |
 | POST | `/api/uploads/{id}/rename` | 重命名 `{filename}`（仅改显示名称；所有者/admin） |
 | DELETE | `/api/uploads/{id}` | 删除文件及磁盘上的 uuid 文件（所有者/admin） |
-| POST | `/api/tasks` | 创建任务 `{upload_ids, output_dir, format, timestamps, hotword, batch_size_s}`；只能选择文件列表中的文件，`output_dir` 仅 admin |
+| POST | `/api/tasks` | 创建任务 `{upload_ids, format, timestamps, hotword, batch_size_s}`；只能选择文件列表中的文件，结果输出到 `out/<创建者用户名>/` |
 | GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务（普通用户仅自己的） |
 | GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件（支持 `?token=`） |
 | POST | `/api/tasks/{id}/retranscribe` | 按新参数重新转写 |

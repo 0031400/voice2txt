@@ -157,7 +157,6 @@ export function deleteUpload(uploadId: string): Promise<{ ok: boolean }> {
 
 export interface CreateTasksPayload {
   upload_ids: string[];
-  output_dir: string;
   format: TaskFormat;
   timestamps: boolean;
   hotword: string;

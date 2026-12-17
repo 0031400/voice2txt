@@ -89,7 +89,6 @@ class RenameUploadRequest(BaseModel):
 
 class CreateTasksRequest(BaseModel):
     upload_ids: list[str] = Field(default_factory=list)
-    output_dir: str = ""
     format: TaskFormat = "txt"
     timestamps: bool = False
     hotword: str = ""

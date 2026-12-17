@@ -132,10 +132,7 @@ export default function App() {
                 />
               }
             />
-            <Route
-              path="/new"
-              element={<NewTaskPage uploads={uploads} health={health} isAdmin={isAdmin} />}
-            />
+            <Route path="/new" element={<NewTaskPage uploads={uploads} isAdmin={isAdmin} />} />
             <Route path="/uploads" element={<UploadsPage uploads={uploads} isAdmin={isAdmin} />} />
             <Route path="*" element={<Navigate to="/tasks" replace />} />
           </Routes>

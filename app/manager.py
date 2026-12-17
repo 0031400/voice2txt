@@ -20,7 +20,6 @@ from app.config import (
     TMP_DIR,
     UPLOAD_DIR,
     UPLOADS_DB_PATH,
-    clean_user_path,
     now_iso,
     sanitize_filename,
 )
@@ -49,6 +48,11 @@ def _safe_ext(filename: str) -> str:
 def user_inbox_dir(username: str) -> Path:
     """Per-user upload directory: in/<username>/."""
     return DEFAULT_IN_DIR / username
+
+
+def user_out_dir(username: str) -> Path:
+    """Per-user output directory: out/<username>/."""
+    return DEFAULT_OUT_DIR / username
 
 
 class ServiceManager:
@@ -491,10 +495,8 @@ class ServiceManager:
         if not req.upload_ids:
             raise HTTPException(status_code=400, detail="请至少从文件列表中选择一个文件")
 
-        out_dir_str = clean_user_path(req.output_dir)
-        if out_dir_str and not is_admin:
-            raise HTTPException(status_code=403, detail="普通账号不支持自定义服务端输出目录")
-        out_dir = Path(out_dir_str).expanduser().resolve() if out_dir_str else DEFAULT_OUT_DIR
+        # Outputs are always stored in the creator's own directory: out/<username>/.
+        out_dir = user_out_dir(username)
         out_dir.mkdir(parents=True, exist_ok=True)
 
         created: list[dict[str, Any]] = []

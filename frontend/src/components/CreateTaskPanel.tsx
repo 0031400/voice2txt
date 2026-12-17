@@ -13,12 +13,11 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createTasks } from "../services/api";
-import type { HealthInfo, TaskFormat, UploadRecord } from "../types/api";
+import type { TaskFormat, UploadRecord } from "../types/api";
 import { formatBytes, formatDuration } from "../lib/format";
 
 interface CreateTaskPanelProps {
   uploads: UploadRecord[];
-  health: HealthInfo | null;
   isAdmin: boolean;
 }
 
@@ -30,13 +29,12 @@ const FORMAT_META: Record<TaskFormat, { label: string; hint: string; icon: typeo
 
 const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
-export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelProps) {
+export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
   const [selectedUploadIds, setSelectedUploadIds] = useState<Set<string>>(new Set());
   const [format, setFormat] = useState<TaskFormat>("txt");
   const [timestamps, setTimestamps] = useState(false);
   const [hotword, setHotword] = useState("");
   const [batchSizeS, setBatchSizeS] = useState(180);
-  const [outputDir, setOutputDir] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,7 +66,6 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
     try {
       const res = await createTasks({
         upload_ids: selectedUploads.map((u) => u.id),
-        output_dir: isAdmin ? outputDir.trim() : "",
         format,
         timestamps: format === "txt" ? timestamps : false,
         hotword: hotword.trim(),
@@ -296,19 +293,9 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
             />
           </div>
 
-          {isAdmin && (
-            <div className="sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-medium text-[#5d5d5d]">
-                服务端输出目录（管理员可选，留空默认 {health?.default_out_dir ?? "out"}）
-              </span>
-              <input
-                value={outputDir}
-                onChange={(e) => setOutputDir(e.target.value)}
-                placeholder={health?.default_out_dir ?? "默认 out 目录"}
-                className="w-full rounded-2xl border border-[#e5e5e5] bg-white px-4 py-2.5 text-sm text-[#0d0d0d] outline-none placeholder:text-[#b4b4b4] transition focus:border-[#0d0d0d] focus:ring-2 focus:ring-black/5"
-              />
-            </div>
-          )}
+          <div className="sm:col-span-2 rounded-2xl border border-[#e5e5e5] bg-[#fafafa] px-4 py-2.5 text-xs text-[#5d5d5d]">
+            输出目录：服务端按用户自动保存到 <code className="rounded-md bg-white px-1.5 py-0.5 ring-1 ring-[#e5e5e5]">out/&lt;用户名&gt;/</code>
+          </div>
         </div>
       </section>
 
