@@ -88,8 +88,19 @@ class RenameUploadRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=255)
 
 
-class DownloadRequest(BaseModel):
+class ProbeRequest(BaseModel):
     url: str = Field(..., min_length=1, max_length=2048)
+
+
+class DownloadEntry(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048)
+    title: str = Field(default="", max_length=300)
+    duration: float | None = Field(default=None, ge=0)
+
+
+class DownloadRequest(BaseModel):
+    url: str | None = Field(default=None, max_length=2048)
+    entries: list[DownloadEntry] = Field(default_factory=list, max_length=200)
 
 
 class CreateTasksRequest(BaseModel):

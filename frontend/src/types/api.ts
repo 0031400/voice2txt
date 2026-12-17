@@ -51,6 +51,20 @@ export interface UploadRecord {
   file_exists: boolean;
 }
 
+export interface DownloadProbeEntry {
+  index: number;
+  url: string;
+  title: string;
+  duration: number | null;
+}
+
+export interface DownloadProbeResponse {
+  title: string;
+  uploader: string | null;
+  is_playlist: boolean;
+  entries: DownloadProbeEntry[];
+}
+
 export interface TaskRecord {
   id: string;
   source_type: "local_path" | "upload";

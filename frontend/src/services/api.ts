@@ -1,4 +1,5 @@
 import type {
+  DownloadProbeResponse,
   TaskFormat,
   TaskRecord,
   TaskResultResponse,
@@ -155,11 +156,28 @@ export function deleteUpload(uploadId: string): Promise<{ ok: boolean }> {
   });
 }
 
-export function createDownload(url: string): Promise<{ upload: UploadRecord }> {
-  return requestJson<{ upload: UploadRecord }>("/api/downloads", {
+export function probeDownload(url: string): Promise<DownloadProbeResponse> {
+  return requestJson<DownloadProbeResponse>("/api/downloads/probe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
+  });
+}
+
+export interface DownloadEntryPayload {
+  url: string;
+  title: string;
+  duration: number | null;
+}
+
+export function createDownload(payload: {
+  url?: string;
+  entries?: DownloadEntryPayload[];
+}): Promise<{ uploads: UploadRecord[]; count: number }> {
+  return requestJson<{ uploads: UploadRecord[]; count: number }>("/api/downloads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
 }
 

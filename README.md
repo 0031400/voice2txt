@@ -132,6 +132,7 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
   - 客户端断开或长时间无数据的上传会被自动标记为失败并清理
 - **链接下载音频（yt-dlp）**：
   - 在上传任务列表页粘贴视频链接（如 Bilibili `https://www.bilibili.com/video/BV...`），服务端使用 yt-dlp Python API（`yt_dlp.YoutubeDL`）解析视频并仅下载最佳音轨，经 ffmpeg 提取为 M4A
+  - **多 P / 合集 / 播放列表**：点击「解析并下载」先解析出全部条目（显示标题与时长），弹窗式列表支持逐个勾选、全选/清空，点击「下载所选」批量创建下载任务；单个视频则解析后直接开始下载
   - 保存位置与上传一致：`in/<用户名>/<uuid>.m4a`，显示名称为视频标题 + `.m4a`；记录 `source_url`；下载进度经 WebSocket `upload_updated` 实时推送，状态为 `downloading`，完成后转为 `ready`
   - 下载中的文件同样可以在「新建任务」中勾选，任务会等待下载完成后自动开始；下载中不可重命名/删除；服务重启时未完成的下载标记为失败
 - **新建任务**：只能从文件列表（已上传的文件，含正在上传的）中选择；文件较多时支持按文件名/所属用户搜索、按状态（全部/已就绪/上传中）与所属用户（admin）筛选、可滚动文件列表、「全选筛选结果」、已选文件标签汇总与逐个移除
@@ -155,7 +156,8 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
 | GET | `/api/uploads` | 文件列表（普通用户仅自己的，admin 为全部） |
 | POST | `/api/uploads/{id}/rename` | 重命名 `{filename}`（仅改显示名称；所有者/admin） |
 | DELETE | `/api/uploads/{id}` | 删除文件及磁盘上的 uuid 文件（所有者/admin） |
-| POST | `/api/downloads` | 创建链接下载 `{url}`，返回 `upload` 记录（状态 `downloading`），后台线程用 yt-dlp 下载音频到 `in/<用户名>/<uuid>.m4a` |
+| POST | `/api/downloads/probe` | 解析链接 `{url}`，返回 `{title, uploader, is_playlist, entries:[{index, url, title, duration}]}`，不下载 |
+| POST | `/api/downloads` | 创建下载：`{url}`（单视频）或 `{entries:[{url, title, duration}]}`（多选条目），返回 `uploads`/`count`，后台线程用 yt-dlp 下载音频到 `in/<用户名>/<uuid>.m4a` |
 | POST | `/api/tasks` | 创建任务 `{upload_ids, format, timestamps, hotword, batch_size_s}`；只能选择文件列表中的文件，结果输出到 `out/<创建者用户名>/` |
 | GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务（普通用户仅自己的） |
 | GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件（支持 `?token=`） |

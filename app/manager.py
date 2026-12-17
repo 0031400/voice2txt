@@ -339,6 +339,109 @@ class ServiceManager:
         msg = " ".join(str(exc).replace("ERROR: ", "").split())
         return msg[:300] or exc.__class__.__name__
 
+    @staticmethod
+    def _clean_entry_title(title: str, playlist_title: str) -> str:
+        """Bilibili multi-P entries look like '<playlist title> p01 <part title>'; strip the prefix."""
+        t = " ".join(str(title or "").split())
+        pt = " ".join(str(playlist_title or "").split())
+        if pt and t.startswith(pt):
+            rest = t[len(pt):].strip()
+            rest = re.sub(r"^p\d+\s+", "", rest)
+            if rest:
+                return rest
+        return t or "video"
+
+    @staticmethod
+    def _strip_part_prefix(title: str) -> str:
+        """Single-URL extraction of a multi-P bilibili video yields '<series> pNN <part>'; keep the part title."""
+        t = " ".join(str(title or "").split())
+        m = re.match(r"^.*?\s+p\d+\s+(.+)$", t)
+        if m and m.group(1).strip():
+            return m.group(1).strip()
+        return t or "video"
+
+    @staticmethod
+    def _download_filename(title: str) -> str:
+        base = sanitize_filename(title)
+        if base.lower().endswith(".m4a"):
+            base = base[:-4]
+        filename = f"{base}.m4a"
+        if len(filename) > 180:
+            filename = f"{base[:170]}.m4a"
+        return filename
+
+    def probe_download(self, url: str) -> dict[str, Any]:
+        """Parse a video/playlist URL and return selectable entries without downloading."""
+        from yt_dlp import YoutubeDL
+
+        cleaned = self._validate_download_url(url)
+        opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "skip_download": True,
+            "socket_timeout": 30,
+        }
+        try:
+            with YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(cleaned, download=False)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400, detail=f"解析视频链接失败: {self._short_ytdlp_error(exc)}"
+            ) from exc
+        if not isinstance(info, dict):
+            raise HTTPException(status_code=400, detail="解析视频链接失败: 未获取到视频信息")
+
+        playlist_title = str(info.get("title") or "").strip()
+        raw_entries = info.get("entries")
+        uploader = info.get("uploader") or info.get("channel")
+        entries_out: list[dict[str, Any]] = []
+
+        if raw_entries is not None:
+            entries = [e for e in raw_entries if isinstance(e, dict)]
+            for idx, e in enumerate(entries, start=1):
+                raw_title = str(e.get("title") or "").strip() or f"视频 {idx}"
+                title = self._clean_entry_title(raw_title, playlist_title)
+                entry_url = str(
+                    e.get("webpage_url") or e.get("original_url") or e.get("url") or cleaned
+                )
+                dur = e.get("duration")
+                try:
+                    dur_val = float(dur) if dur is not None else None
+                except (TypeError, ValueError):
+                    dur_val = None
+                entries_out.append(
+                    {"index": idx, "url": entry_url, "title": title, "duration": dur_val}
+                )
+                if not uploader:
+                    uploader = e.get("uploader") or e.get("channel")
+            if not entries_out:
+                raise HTTPException(status_code=400, detail="该链接中没有可下载的视频")
+            is_playlist = len(entries_out) > 1 or info.get("_type") in {"playlist", "multi_video"}
+        else:
+            title = self._clean_entry_title(playlist_title or "video", "")
+            dur = info.get("duration")
+            try:
+                dur_val = float(dur) if dur is not None else None
+            except (TypeError, ValueError):
+                dur_val = None
+            entries_out = [
+                {
+                    "index": 1,
+                    "url": str(info.get("webpage_url") or cleaned),
+                    "title": title,
+                    "duration": dur_val,
+                }
+            ]
+            is_playlist = False
+
+        return {
+            "title": playlist_title or entries_out[0]["title"],
+            "uploader": uploader,
+            "is_playlist": is_playlist,
+            "entries": entries_out,
+        }
+
     def _extract_download_info(self, url: str) -> dict[str, Any]:
         from yt_dlp import YoutubeDL
 
@@ -366,47 +469,32 @@ class ServiceManager:
             info = entries[0]
         return info
 
-    def start_download(self, url: str, owner: str) -> UploadRecord:
-        cleaned = self._validate_download_url(url)
-        info = self._extract_download_info(cleaned)
-
-        title = str(info.get("title") or "video").strip() or "video"
-        base = sanitize_filename(title)
-        if base.lower().endswith(".m4a"):
-            base = base[:-4]
-        filename = f"{base}.m4a"
-        if len(filename) > 180:
-            filename = f"{base[:170]}.m4a"
-
-        duration = info.get("duration")
-        try:
-            duration_val = float(duration) if duration is not None else None
-        except (TypeError, ValueError):
-            duration_val = None
-
-        try:
-            size_val = max(0, int(info.get("filesize") or info.get("filesize_approx") or 0))
-        except (TypeError, ValueError):
-            size_val = 0
-
-        job_url = str(info.get("webpage_url") or cleaned)
-
+    def _create_download_record(
+        self,
+        *,
+        owner: str,
+        title: str,
+        duration_val: float | None,
+        size_val: int,
+        job_url: str,
+        source_url: str,
+    ) -> UploadRecord:
         upload_id = uuid.uuid4().hex[:12]
         inbox = user_inbox_dir(owner)
         inbox.mkdir(parents=True, exist_ok=True)
         stored_path = inbox / f"{uuid.uuid4()}.m4a"
         rec = UploadRecord(
             id=upload_id,
-            filename=filename,
+            filename=self._download_filename(title),
             stored_path=str(stored_path),
             status="downloading",
-            file_size_bytes=size_val,
+            file_size_bytes=max(0, size_val),
             uploaded_bytes=0,
             progress_percent=0,
             created_at=now_iso(),
             audio_duration_seconds=duration_val,
             owner=owner,
-            source_url=cleaned,
+            source_url=source_url,
         )
         with self.lock:
             self.uploads[upload_id] = rec
@@ -418,6 +506,60 @@ class ServiceManager:
         self._broadcast_health()
         self.download_queue.put(upload_id)
         return rec
+
+    def start_download(self, url: str, owner: str) -> UploadRecord:
+        cleaned = self._validate_download_url(url)
+        info = self._extract_download_info(cleaned)
+
+        title = self._strip_part_prefix(str(info.get("title") or "video"))
+        duration = info.get("duration")
+        try:
+            duration_val = float(duration) if duration is not None else None
+        except (TypeError, ValueError):
+            duration_val = None
+        try:
+            size_val = max(0, int(info.get("filesize") or info.get("filesize_approx") or 0))
+        except (TypeError, ValueError):
+            size_val = 0
+
+        return self._create_download_record(
+            owner=owner,
+            title=title,
+            duration_val=duration_val,
+            size_val=size_val,
+            job_url=str(info.get("webpage_url") or cleaned),
+            source_url=cleaned,
+        )
+
+    def start_downloads(self, entries: list[dict[str, Any]], owner: str) -> list[UploadRecord]:
+        """Create download jobs for explicitly selected playlist/file entries."""
+        if not entries:
+            raise HTTPException(status_code=400, detail="请至少选择一个要下载的视频")
+
+        normalized: list[dict[str, Any]] = []
+        for entry in entries:
+            url = self._validate_download_url(str(entry.get("url") or ""))
+            title = str(entry.get("title") or "").strip() or "video"
+            dur = entry.get("duration")
+            try:
+                dur_val = float(dur) if dur is not None else None
+            except (TypeError, ValueError):
+                dur_val = None
+            normalized.append({"url": url, "title": title, "duration": dur_val})
+
+        created: list[UploadRecord] = []
+        for item in normalized:
+            created.append(
+                self._create_download_record(
+                    owner=owner,
+                    title=item["title"],
+                    duration_val=item["duration"],
+                    size_val=0,
+                    job_url=item["url"],
+                    source_url=item["url"],
+                )
+            )
+        return created
 
     def update_download_progress(
         self,
