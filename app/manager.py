@@ -49,6 +49,7 @@ class ServiceManager:
 
         self.tasks: dict[str, TaskRecord] = {}
         self.task_order: list[str] = []
+        self._pending_requeue: list[str] = []
         self.work_queue: queue.Queue[str] = queue.Queue()
         self.cancelled_ids: set[str] = set()
         self.active_task_id: str | None = None
@@ -85,6 +86,13 @@ class ServiceManager:
         self._worker.start()
         self._reaper = threading.Thread(target=self._reaper_loop, daemon=True, name="v2t-reaper")
         self._reaper.start()
+        if self._pending_requeue:
+            with self.lock:
+                pending = list(self._pending_requeue)
+                self._pending_requeue.clear()
+                self._save_tasks_locked()
+            for tid in pending:
+                self.work_queue.put(tid)
         self._broadcast_health()
 
     def stop(self) -> None:
@@ -136,7 +144,21 @@ class ServiceManager:
                 if isinstance(raw, list):
                     for item in raw:
                         rec = TaskRecord(**item)
-                        if rec.status in {"waiting_upload", "queued", "extracting", "transcribing"}:
+                        if rec.status == "waiting_upload":
+                            up = self.uploads.get(rec.upload_id or "")
+                            if up and up.status == "ready":
+                                rec.status = "queued"
+                                rec.stage_message = "服务重启后重新排队..."
+                                self._pending_requeue.append(rec.id)
+                            else:
+                                rec.status = "failed"
+                                rec.stage_message = "服务重启，上传任务已中断"
+                                rec.error = "上传未完成或已中断"
+                                rec.finished_at = now_iso()
+                        elif rec.status == "queued":
+                            rec.stage_message = "服务重启后重新排队..."
+                            self._pending_requeue.append(rec.id)
+                        elif rec.status in {"extracting", "transcribing"}:
                             rec.status = "failed"
                             rec.stage_message = "服务重启，任务已中断"
                             rec.error = "服务重启前任务未完成"
@@ -388,6 +410,9 @@ class ServiceManager:
                 rec.stage_message = "排队等待转写..."
                 rec.file_size_bytes = latest_up.file_size_bytes
                 rec.audio_duration_seconds = latest_up.audio_duration_seconds
+            # Upload already finished before the task was created: push immediately.
+            # Only tasks still waiting for an in-flight upload are pushed later by mark_upload_ready.
+            if rec.status == "queued":
                 push = True
             self.tasks[rec.id] = rec
             self.task_order.append(rec.id)
