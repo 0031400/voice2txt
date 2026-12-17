@@ -31,6 +31,7 @@ class UploadRecord:
     finished_at: str | None = None
     audio_duration_seconds: float | None = None
     error: str | None = None
+    owner: str = ""
 
     def to_public(self) -> dict[str, Any]:
         data = asdict(self)
@@ -63,12 +64,18 @@ class TaskRecord:
     total_seconds: float | None = None
     text_preview: str = ""
     error: str | None = None
+    owner: str = ""
 
     def to_public(self) -> dict[str, Any]:
         data = asdict(self)
         data["input_exists"] = Path(self.input_path).is_file()
         data["output_exists"] = Path(self.output_path).is_file()
         return data
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=256)
 
 
 class InitUploadRequest(BaseModel):

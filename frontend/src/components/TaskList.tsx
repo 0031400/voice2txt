@@ -5,6 +5,7 @@ import { TaskCard } from "./TaskCard";
 
 interface TaskListProps {
   tasks: TaskRecord[];
+  showOwner?: boolean;
   activeTaskId: string | null;
   onOpenResult: (taskId: string) => void;
 }
@@ -20,7 +21,7 @@ const FILTERS: { key: FilterKey; label: string }[] = [
 
 const ACTIVE_STATUSES = ["waiting_upload", "queued", "extracting", "transcribing"];
 
-export function TaskList({ tasks, activeTaskId, onOpenResult }: TaskListProps) {
+export function TaskList({ tasks, showOwner = false, activeTaskId, onOpenResult }: TaskListProps) {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [query, setQuery] = useState("");
 
@@ -109,6 +110,7 @@ export function TaskList({ tasks, activeTaskId, onOpenResult }: TaskListProps) {
             <TaskCard
               key={task.id}
               task={task}
+              showOwner={showOwner}
               isActive={task.id === activeTaskId}
               onOpenResult={() => onOpenResult(task.id)}
             />

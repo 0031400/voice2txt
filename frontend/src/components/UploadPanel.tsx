@@ -14,11 +14,12 @@ import { UPLOAD_STATUS_META, formatBytes, formatDuration } from "../lib/format";
 
 interface UploadPanelProps {
   uploads: UploadRecord[];
+  showOwner?: boolean;
 }
 
 const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
-export function UploadPanel({ uploads }: UploadPanelProps) {
+export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [clientProgress, setClientProgress] = useState<
@@ -170,6 +171,14 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
                         >
                           {up.filename}
                         </span>
+                        {showOwner && (
+                          <span
+                            className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                            title="上传所属用户"
+                          >
+                            归属 {up.owner || "未知"}
+                          </span>
+                        )}
                         <span
                           className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
                         >

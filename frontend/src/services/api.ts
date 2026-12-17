@@ -1,14 +1,37 @@
 import type {
   FsBrowseResponse,
-  HealthInfo,
   TaskFormat,
   TaskRecord,
   TaskResultResponse,
   UploadRecord,
+  UserInfo,
 } from "../types/api";
 
+let authToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setAuthToken(token: string | null): void {
+  authToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function notifyUnauthorized(): void {
+  unauthorizedHandler?.();
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const headers = new Headers(init?.headers);
+  if (authToken) {
+    headers.set("Authorization", `Bearer ${authToken}`);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401) {
+    notifyUnauthorized();
+    throw new Error("未登录或登录已过期，请重新登录");
+  }
   if (!res.ok) {
     let detail = `请求失败 (${res.status})`;
     try {
@@ -24,12 +47,41 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function fetchHealth(): Promise<HealthInfo> {
-  return requestJson<HealthInfo>("/api/health");
+export async function login(
+  username: string,
+  password: string,
+): Promise<{ token: string; user: UserInfo }> {
+  let res: Response;
+  try {
+    res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch {
+    throw new Error("无法连接到服务端");
+  }
+  if (!res.ok) {
+    let detail = res.status === 401 ? "用户名或密码错误" : `登录失败 (${res.status})`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") {
+        detail = body.detail;
+      }
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as { token: string; user: UserInfo };
 }
 
-export function fetchUploads(): Promise<{ uploads: UploadRecord[] }> {
-  return requestJson<{ uploads: UploadRecord[] }>("/api/uploads");
+export function fetchMe(): Promise<{ user: UserInfo }> {
+  return requestJson<{ user: UserInfo }>("/api/auth/me");
+}
+
+export function logout(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
 }
 
 export function initUpload(filename: string, sizeBytes: number): Promise<{ upload: UploadRecord }> {
@@ -49,6 +101,9 @@ export function uploadFileContent(
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", `/api/uploads/${encodeURIComponent(uploadId)}/content`, true);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    if (authToken) {
+      xhr.setRequestHeader("Authorization", `Bearer ${authToken}`);
+    }
 
     xhr.upload.onprogress = (evt) => {
       if (onProgress && evt.lengthComputable) {
@@ -64,6 +119,9 @@ export function uploadFileContent(
           reject(new Error("解析上传响应失败"));
         }
       } else {
+        if (xhr.status === 401) {
+          notifyUnauthorized();
+        }
         let detail = `上传失败 (${xhr.status})`;
         try {
           const body = JSON.parse(xhr.responseText);
@@ -85,10 +143,6 @@ export function deleteUpload(uploadId: string): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(`/api/uploads/${encodeURIComponent(uploadId)}`, {
     method: "DELETE",
   });
-}
-
-export function fetchTasks(): Promise<{ tasks: TaskRecord[] }> {
-  return requestJson<{ tasks: TaskRecord[] }>("/api/tasks");
 }
 
 export interface CreateTasksPayload {
@@ -139,5 +193,6 @@ export function browseServerFs(path = ""): Promise<FsBrowseResponse> {
 }
 
 export function getTaskDownloadUrl(taskId: string): string {
-  return `/api/tasks/${encodeURIComponent(taskId)}/download`;
+  const query = authToken ? `?token=${encodeURIComponent(authToken)}` : "";
+  return `/api/tasks/${encodeURIComponent(taskId)}/download${query}`;
 }

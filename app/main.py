@@ -9,8 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import FRONTEND_DIST_DIR
+from app.auth import AuthManager
+from app.config import FRONTEND_DIST_DIR, UserConfig
 from app.manager import ServiceManager
+from app.routes.auth import router as auth_router
 from app.routes.fs import router as fs_router
 from app.routes.health import router as health_router
 from app.routes.tasks import router as tasks_router
@@ -18,8 +20,9 @@ from app.routes.uploads import router as uploads_router
 from app.ws import ConnectionManager
 
 
-def create_app(cfg: dict[str, Any]) -> FastAPI:
-    """Create the FastAPI app. `cfg` must provide device/ncpu/check_remote/offline."""
+def create_app(cfg: dict[str, Any], users: list[UserConfig]) -> FastAPI:
+    """Create the FastAPI app. `cfg` provides device/ncpu/check_remote/offline; `users` are login accounts."""
+    auth = AuthManager(users)
     ws_manager = ConnectionManager()
     manager = ServiceManager(cfg, ws_manager)
 
@@ -33,6 +36,7 @@ def create_app(cfg: dict[str, Any]) -> FastAPI:
             manager.stop()
 
     app = FastAPI(title="Voice2Txt Local Service", lifespan=lifespan)
+    app.state.auth = auth
     app.state.manager = manager
     app.state.ws_manager = ws_manager
 
@@ -44,6 +48,7 @@ def create_app(cfg: dict[str, Any]) -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.include_router(auth_router)
     app.include_router(health_router)
     app.include_router(uploads_router)
     app.include_router(tasks_router)
@@ -51,19 +56,31 @@ def create_app(cfg: dict[str, Any]) -> FastAPI:
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:
-        await ws_manager.connect(websocket)
+        token = websocket.query_params.get("token")
+        session = auth.get_session(token)
+        if not session:
+            await websocket.accept()
+            await websocket.close(code=4401)
+            return
+
+        await ws_manager.connect(websocket, session.username, session.role)
         try:
+            scope = session.scope_owner
             await websocket.send_json(
                 {
                     "type": "snapshot",
-                    "health": manager.get_health(),
-                    "uploads": manager.list_uploads(),
-                    "tasks": manager.list_tasks(),
+                    "user": session.to_public(),
+                    "health": manager.get_health(scope),
+                    "uploads": manager.list_uploads(scope),
+                    "tasks": manager.list_tasks(scope),
                 }
             )
             while True:
                 msg = await websocket.receive_text()
                 if msg == "ping":
+                    if not auth.get_session(token):
+                        await websocket.close(code=4401)
+                        return
                     await websocket.send_json({"type": "pong"})
         except WebSocketDisconnect:
             ws_manager.disconnect(websocket)

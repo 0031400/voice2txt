@@ -5,8 +5,9 @@ import string
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.auth import require_admin
 from app.config import (
     BASE_DIR,
     DEFAULT_IN_DIR,
@@ -15,7 +16,11 @@ from app.config import (
     clean_user_path,
 )
 
-router = APIRouter(prefix="/api/fs", tags=["filesystem"])
+router = APIRouter(
+    prefix="/api/fs",
+    tags=["filesystem"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 @router.get("/browse")

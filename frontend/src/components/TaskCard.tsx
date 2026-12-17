@@ -25,6 +25,7 @@ import {
 
 interface TaskCardProps {
   task: TaskRecord;
+  showOwner?: boolean;
   isActive: boolean;
   onOpenResult: () => void;
 }
@@ -35,7 +36,7 @@ const FORMAT_ICON: Record<TaskFormat, typeof FileText> = {
   json: Braces,
 };
 
-export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
+export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: TaskCardProps) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const statusMeta = TASK_STATUS_META[task.status];
@@ -105,6 +106,14 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
             >
               {task.source_label}
             </span>
+            {showOwner && (
+              <span
+                className="inline-flex shrink-0 items-center rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                title="任务所属用户"
+              >
+                归属 {task.owner || "未知"}
+              </span>
+            )}
             <span
               className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusMeta.badgeClass}`}
             >

@@ -1,3 +1,10 @@
+export type UserRole = "admin" | "user";
+
+export interface UserInfo {
+  username: string;
+  role: UserRole;
+}
+
 export type TaskFormat = "txt" | "srt" | "json";
 
 export type UploadStatus = "uploading" | "ready" | "failed";
@@ -38,6 +45,7 @@ export interface UploadRecord {
   finished_at: string | null;
   audio_duration_seconds: number | null;
   error: string | null;
+  owner: string;
   file_exists: boolean;
 }
 
@@ -65,6 +73,7 @@ export interface TaskRecord {
   total_seconds: number | null;
   text_preview: string;
   error: string | null;
+  owner: string;
   input_exists: boolean;
   output_exists: boolean;
 }
@@ -99,6 +108,7 @@ export interface FsBrowseResponse {
 export type WsEvent =
   | {
       type: "snapshot";
+      user: UserInfo;
       health: HealthInfo;
       uploads: UploadRecord[];
       tasks: TaskRecord[];

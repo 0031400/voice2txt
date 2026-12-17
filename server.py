@@ -34,8 +34,9 @@ def main() -> None:
         print(f"[voice2txt-server] 配置加载失败: {exc}", file=sys.stderr, flush=True)
         raise SystemExit(1)
 
-    app = create_app(cfg.engine_cfg())
+    app = create_app(cfg.engine_cfg(), cfg.users)
     print(f"[voice2txt-server] 配置文件: {args.config.expanduser().resolve()}", flush=True)
+    print(f"[voice2txt-server] 账号数量: {len(cfg.users)}", flush=True)
     print(f"[voice2txt-server] 访问地址: http://{cfg.host}:{cfg.port}", flush=True)
     uvicorn.run(app, host=cfg.host, port=cfg.port, log_level="info")
 

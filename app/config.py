@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -55,7 +55,16 @@ def sanitize_filename(name: str) -> str:
     return base[:180]
 
 
-_ALLOWED_SERVER_CONFIG_KEYS = {"host", "port", "device", "ncpu", "offline", "check_remote"}
+_ALLOWED_SERVER_CONFIG_KEYS = {"host", "port", "device", "ncpu", "offline", "check_remote", "users"}
+_ALLOWED_USER_KEYS = {"username", "password", "type"}
+_USER_TYPES = {"admin", "user"}
+
+
+@dataclass
+class UserConfig:
+    username: str
+    password: str
+    type: str = "user"
 
 
 @dataclass
@@ -66,6 +75,7 @@ class ServerConfig:
     ncpu: int = 4
     offline: bool = False
     check_remote: bool = False
+    users: list[UserConfig] = field(default_factory=list)
 
     def engine_cfg(self) -> dict[str, Any]:
         return {
@@ -80,6 +90,38 @@ def _config_bool(value: Any, key: str) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"配置项 '{key}' 必须是布尔值 (true/false)")
     return value
+
+
+def _parse_users(raw: Any) -> list[UserConfig]:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("配置项 'users' 必须是非空数组，例如 [{\"username\": \"admin\", \"password\": \"...\", \"type\": \"admin\"}]")
+    users: list[UserConfig] = []
+    seen: set[str] = set()
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(f"users[{idx}] 必须是对象")
+        unknown = sorted(set(item) - _ALLOWED_USER_KEYS)
+        if unknown:
+            raise ValueError(
+                f"users[{idx}] 含未知字段: {', '.join(unknown)}（允许: {', '.join(sorted(_ALLOWED_USER_KEYS))}）"
+            )
+        username = item.get("username")
+        password = item.get("password")
+        user_type = item.get("type", "user")
+        if not isinstance(username, str) or not username.strip():
+            raise ValueError(f"users[{idx}].username 必须是非空字符串")
+        username = username.strip()
+        if username in seen:
+            raise ValueError(f"users 中用户名重复: {username}")
+        if not isinstance(password, str) or password == "":
+            raise ValueError(f"users[{idx}].password 必须是非空字符串")
+        if user_type not in _USER_TYPES:
+            raise ValueError(f"users[{idx}].type 必须是 admin 或 user")
+        seen.add(username)
+        users.append(UserConfig(username=username, password=password, type=user_type))
+    if not any(u.type == "admin" for u in users):
+        raise ValueError("配置项 'users' 中至少需要一个 type 为 admin 的账号")
+    return users
 
 
 def parse_server_config(data: Any) -> ServerConfig:
@@ -114,6 +156,10 @@ def parse_server_config(data: Any) -> ServerConfig:
     if offline and check_remote:
         raise ValueError("配置项 'offline' 与 'check_remote' 不能同时为 true")
 
+    if "users" not in data:
+        raise ValueError("配置缺少 'users'，至少需要配置一个账号")
+    users = _parse_users(data["users"])
+
     return ServerConfig(
         host=host.strip(),
         port=port,
@@ -121,6 +167,7 @@ def parse_server_config(data: Any) -> ServerConfig:
         ncpu=ncpu,
         offline=offline,
         check_remote=check_remote,
+        users=users,
     )
 
 

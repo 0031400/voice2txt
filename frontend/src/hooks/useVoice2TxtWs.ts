@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchHealth, fetchTasks, fetchUploads } from "../services/api";
+import { useEffect, useRef, useState } from "react";
+import { notifyUnauthorized } from "../services/api";
 import type { HealthInfo, TaskRecord, UploadRecord, WsEvent } from "../types/api";
 
 export type WsState = "connecting" | "connected" | "reconnecting";
@@ -12,7 +12,7 @@ function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
-export function useVoice2TxtWs() {
+export function useVoice2TxtWs(token: string | null) {
   const [wsState, setWsState] = useState<WsState>("connecting");
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [uploads, setUploads] = useState<UploadRecord[]>([]);
@@ -21,19 +21,16 @@ export function useVoice2TxtWs() {
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
 
-  const refreshAll = useCallback(async () => {
-    try {
-      const [h, u, t] = await Promise.all([fetchHealth(), fetchUploads(), fetchTasks()]);
-      setHealth(h);
-      setUploads(u.uploads);
-      setTasks(t.tasks);
-      setLastError(null);
-    } catch (err) {
-      setLastError(err instanceof Error ? err.message : "无法连接到后端服务");
-    }
-  }, []);
-
   useEffect(() => {
+    if (!token) {
+      setHealth(null);
+      setUploads([]);
+      setTasks([]);
+      setLastError(null);
+      setWsState("connecting");
+      return;
+    }
+
     let disposed = false;
     let socket: WebSocket | null = null;
 
@@ -54,7 +51,7 @@ export function useVoice2TxtWs() {
       setWsState((prev) => (prev === "connected" ? "reconnecting" : "connecting"));
 
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${proto}//${window.location.host}/ws`;
+      const wsUrl = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
       socket = new WebSocket(wsUrl);
 
       socket.onopen = () => {
@@ -106,15 +103,18 @@ export function useVoice2TxtWs() {
         setLastError("WebSocket 连接异常，正在尝试重连...");
       };
 
-      socket.onclose = () => {
+      socket.onclose = (evt) => {
         if (disposed) return;
         clearTimers();
+        if (evt.code === 4401) {
+          notifyUnauthorized();
+          return;
+        }
         setWsState("reconnecting");
         reconnectTimerRef.current = window.setTimeout(connect, 1800);
       };
     };
 
-    void refreshAll();
     connect();
 
     return () => {
@@ -124,7 +124,7 @@ export function useVoice2TxtWs() {
         socket.close();
       }
     };
-  }, [refreshAll]);
+  }, [token]);
 
   return {
     wsState,
@@ -132,7 +132,5 @@ export function useVoice2TxtWs() {
     uploads,
     tasks,
     lastError,
-    refreshAll,
-    setUploads,
   };
 }

@@ -7,6 +7,7 @@ import type { TaskRecord } from "../types/api";
 
 interface TasksPageProps {
   tasks: TaskRecord[];
+  isAdmin: boolean;
   activeTaskId: string | null;
   resultTaskId: string | null;
   onOpenResult: (taskId: string | null) => void;
@@ -17,6 +18,7 @@ const ACTIVE_STATUSES = ["waiting_upload", "queued", "extracting", "transcribing
 
 export function TasksPage({
   tasks,
+  isAdmin,
   activeTaskId,
   resultTaskId,
   onOpenResult,
@@ -40,7 +42,11 @@ export function TasksPage({
     <div className="space-y-5">
       <PageHeader
         title="转换任务列表"
-        description="查看所有转写任务的实时进度、阶段状态与转写结果"
+        description={
+          isAdmin
+            ? "管理员视图：查看并控制所有用户的转写任务与实时进度"
+            : "查看自己的转写任务实时进度、阶段状态与转写结果"
+        }
       >
         <StatChip icon={<ListChecks className="h-3.5 w-3.5" />} label="全部" value={stats.total} />
         <StatChip
@@ -63,7 +69,12 @@ export function TasksPage({
         />
       </PageHeader>
 
-      <TaskList tasks={tasks} activeTaskId={activeTaskId} onOpenResult={(id) => onOpenResult(id)} />
+      <TaskList
+        tasks={tasks}
+        showOwner={isAdmin}
+        activeTaskId={activeTaskId}
+        onOpenResult={(id) => onOpenResult(id)}
+      />
 
       <ResultDrawer taskId={resultTaskId} task={resultTask} onClose={onCloseResult} />
     </div>

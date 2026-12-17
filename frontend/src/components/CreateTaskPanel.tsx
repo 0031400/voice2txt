@@ -25,6 +25,7 @@ import { FsBrowserModal } from "./FsBrowserModal";
 interface CreateTaskPanelProps {
   uploads: UploadRecord[];
   health: HealthInfo | null;
+  isAdmin: boolean;
 }
 
 const FORMAT_META: Record<TaskFormat, { label: string; hint: string; icon: typeof FileText }> = {
@@ -35,7 +36,7 @@ const FORMAT_META: Record<TaskFormat, { label: string; hint: string; icon: typeo
 
 const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
-export function CreateTaskPanel({ uploads, health }: CreateTaskPanelProps) {
+export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelProps) {
   const [selectedUploadIds, setSelectedUploadIds] = useState<Set<string>>(new Set());
   const [localPaths, setLocalPaths] = useState<string[]>([]);
   const [pathInput, setPathInput] = useState("");
@@ -104,13 +105,13 @@ export function CreateTaskPanel({ uploads, health }: CreateTaskPanelProps) {
       const uploadIds = selectedUploads.map((u) => u.id);
       const res = await createTasks({
         upload_ids: uploadIds,
-        local_paths: [...localPaths, ...extraPaths],
-        output_dir: outputDir.trim(),
+        local_paths: isAdmin ? [...localPaths, ...extraPaths] : [],
+        output_dir: isAdmin ? outputDir.trim() : "",
         format,
         timestamps: format === "txt" ? timestamps : false,
         hotword: hotword.trim(),
         batch_size_s: batchSizeS,
-        recursive,
+        recursive: isAdmin ? recursive : false,
       });
       const waiting = res.created.filter((t) => t.status === "waiting_upload").length;
       setNotice(
@@ -143,7 +144,7 @@ export function CreateTaskPanel({ uploads, health }: CreateTaskPanelProps) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className={`grid grid-cols-1 gap-6 ${isAdmin ? "md:grid-cols-2" : ""}`}>
           {/* 上传文件 */}
           <div className="min-w-0">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -246,7 +247,8 @@ export function CreateTaskPanel({ uploads, health }: CreateTaskPanelProps) {
             )}
           </div>
 
-          {/* 服务端本机路径 */}
+          {/* 服务端本机路径（仅管理员） */}
+          {isAdmin && (
           <div className="min-w-0 md:border-l md:border-sky-100 md:pl-6">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
@@ -315,6 +317,7 @@ export function CreateTaskPanel({ uploads, health }: CreateTaskPanelProps) {
               路径为文件夹时递归扫描子目录中的音视频文件
             </label>
           </div>
+          )}
         </div>
       </section>
 
@@ -397,30 +400,37 @@ export function CreateTaskPanel({ uploads, health }: CreateTaskPanelProps) {
             />
           </div>
 
-          <div className="sm:col-span-2">
-            <span className="mb-1.5 block text-xs font-medium text-slate-600">
-              服务端输出目录（留空默认 {health?.default_out_dir ?? "out"}）
-            </span>
-            <div className="flex gap-2">
-              <input
-                value={outputDir}
-                onChange={(e) => setOutputDir(e.target.value)}
-                placeholder={health?.default_out_dir ?? "默认 out 目录"}
-                className="min-w-0 flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setBrowserInitialPath(outputDir.trim() || "");
-                  setBrowserMode("dir");
-                }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
-              >
-                <FolderOpen className="h-4 w-4" />
-                浏览
-              </button>
+          {isAdmin ? (
+            <div className="sm:col-span-2">
+              <span className="mb-1.5 block text-xs font-medium text-slate-600">
+                服务端输出目录（留空默认 {health?.default_out_dir ?? "out"}）
+              </span>
+              <div className="flex gap-2">
+                <input
+                  value={outputDir}
+                  onChange={(e) => setOutputDir(e.target.value)}
+                  placeholder={health?.default_out_dir ?? "默认 out 目录"}
+                  className="min-w-0 flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrowserInitialPath(outputDir.trim() || "");
+                    setBrowserMode("dir");
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  浏览
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="sm:col-span-2 rounded-xl border border-sky-100 bg-sky-50/40 px-3.5 py-2.5 text-xs text-slate-500">
+              输出目录：服务端默认 <code className="rounded bg-white px-1 py-0.5 text-sky-600">out</code>{" "}
+              目录（普通账号仅支持上传文件创建任务）
+            </div>
+          )}
         </div>
       </section>
 

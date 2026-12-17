@@ -28,11 +28,15 @@ from app.engine import ParaformerEngine, probe_media_duration, unique_output_pat
 from app.schemas import (
     CreateTasksRequest,
     RetranscribeRequest,
-    TaskFormat,
     TaskRecord,
     UploadRecord,
 )
 from app.ws import ConnectionManager
+
+
+def _owned(rec_owner: str, scope: str | None) -> bool:
+    """scope=None means unrestricted (admin); otherwise only records of that user are visible."""
+    return scope is None or rec_owner == scope
 
 
 class ServiceManager:
@@ -182,16 +186,19 @@ class ServiceManager:
         tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp_file.replace(TASKS_DB_PATH)
 
-    def get_health(self) -> dict[str, Any]:
+    def get_health(self, scope: str | None = None) -> dict[str, Any]:
         engine = self.engine
         with self.lock:
-            queued_count = sum(
-                1 for t in self.tasks.values() if t.status in {"queued", "waiting_upload"}
-            )
-            running_count = sum(
-                1 for t in self.tasks.values() if t.status in {"extracting", "transcribing"}
-            )
-            uploading_count = sum(1 for u in self.uploads.values() if u.status == "uploading")
+            tasks = [t for t in self.tasks.values() if _owned(t.owner, scope)]
+            uploads = [u for u in self.uploads.values() if _owned(u.owner, scope)]
+            queued_count = sum(1 for t in tasks if t.status in {"queued", "waiting_upload"})
+            running_count = sum(1 for t in tasks if t.status in {"extracting", "transcribing"})
+            uploading_count = sum(1 for u in uploads if u.status == "uploading")
+            active_id = self.active_task_id
+            if scope is not None and active_id is not None:
+                active_task = self.tasks.get(active_id)
+                if not active_task or active_task.owner != scope:
+                    active_id = None
         return {
             "status": "ok",
             "ready": engine is not None,
@@ -202,29 +209,32 @@ class ServiceManager:
             "queued_count": queued_count,
             "running_count": running_count,
             "uploading_count": uploading_count,
-            "active_task_id": self.active_task_id,
+            "active_task_id": active_id,
             "base_dir": str(BASE_DIR),
             "default_in_dir": str(DEFAULT_IN_DIR),
             "default_out_dir": str(DEFAULT_OUT_DIR),
         }
 
     def _broadcast_health(self) -> None:
-        self.ws.broadcast_sync({"type": "health_updated", "health": self.get_health()})
+        self.ws.send_health(self.get_health)
 
     # ------------------------------------------------------------------ uploads
-    def list_uploads(self) -> list[dict[str, Any]]:
+    def list_uploads(self, scope: str | None = None) -> list[dict[str, Any]]:
         with self.lock:
             return [
                 self.uploads[uid].to_public()
                 for uid in reversed(self.upload_order)
-                if uid in self.uploads
+                if uid in self.uploads and _owned(self.uploads[uid].owner, scope)
             ]
 
-    def get_upload(self, upload_id: str) -> UploadRecord | None:
+    def get_upload(self, upload_id: str, scope: str | None = None) -> UploadRecord | None:
         with self.lock:
-            return self.uploads.get(upload_id)
+            rec = self.uploads.get(upload_id)
+            if rec is None or not _owned(rec.owner, scope):
+                return None
+            return rec
 
-    def init_upload(self, filename: str, size_bytes: int) -> UploadRecord:
+    def init_upload(self, filename: str, size_bytes: int, owner: str) -> UploadRecord:
         upload_id = uuid.uuid4().hex[:12]
         safe_name = sanitize_filename(filename)
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -238,6 +248,7 @@ class ServiceManager:
             uploaded_bytes=0,
             progress_percent=0,
             created_at=now_iso(),
+            owner=owner,
         )
         with self.lock:
             self.uploads[upload_id] = rec
@@ -245,7 +256,7 @@ class ServiceManager:
             self._upload_last_push[upload_id] = (time.monotonic(), 0)
             self._upload_activity[upload_id] = time.monotonic()
             self._save_uploads_locked()
-        self.ws.broadcast_sync({"type": "upload_updated", "upload": rec.to_public()})
+        self.ws.send_upload(rec.to_public())
         self._broadcast_health()
         return rec
 
@@ -273,9 +284,9 @@ class ServiceManager:
                         t.stage_message = f"等待文件上传 ({rec.progress_percent}%)..."
                         waiting_tasks.append(t.to_public())
         if should_push and public_data is not None:
-            self.ws.broadcast_sync({"type": "upload_updated", "upload": public_data})
+            self.ws.send_upload(public_data)
             for t_pub in waiting_tasks:
-                self.ws.broadcast_sync({"type": "task_updated", "task": t_pub})
+                self.ws.send_task(t_pub)
 
     def mark_upload_ready(self, upload_id: str, total_bytes: int) -> UploadRecord:
         waiting_tasks: list[tuple[str, dict[str, Any]]] = []
@@ -307,9 +318,9 @@ class ServiceManager:
             if waiting_tasks:
                 self._save_tasks_locked()
 
-        self.ws.broadcast_sync({"type": "upload_updated", "upload": upload_public})
+        self.ws.send_upload(upload_public)
         for tid, t_pub in waiting_tasks:
-            self.ws.broadcast_sync({"type": "task_updated", "task": t_pub})
+            self.ws.send_task(t_pub)
             self.work_queue.put(tid)
         self._broadcast_health()
         return rec
@@ -343,15 +354,15 @@ class ServiceManager:
             if failed_tasks:
                 self._save_tasks_locked()
 
-        self.ws.broadcast_sync({"type": "upload_updated", "upload": upload_public})
+        self.ws.send_upload(upload_public)
         for t_pub in failed_tasks:
-            self.ws.broadcast_sync({"type": "task_updated", "task": t_pub})
+            self.ws.send_task(t_pub)
         self._broadcast_health()
 
-    def delete_upload(self, upload_id: str) -> None:
+    def delete_upload(self, upload_id: str, scope: str | None = None) -> None:
         with self.lock:
             rec = self.uploads.get(upload_id)
-            if not rec:
+            if not rec or not _owned(rec.owner, scope):
                 raise HTTPException(status_code=404, detail="上传文件不存在")
             if rec.status == "uploading":
                 raise HTTPException(status_code=409, detail="文件正在上传中，无法删除")
@@ -362,6 +373,7 @@ class ServiceManager:
             )
             if in_use:
                 raise HTTPException(status_code=409, detail="该文件有未完成的转写任务，无法删除")
+            owner = rec.owner
             self.uploads.pop(upload_id, None)
             if upload_id in self.upload_order:
                 self.upload_order.remove(upload_id)
@@ -373,21 +385,24 @@ class ServiceManager:
                 stored.unlink(missing_ok=True)
         except Exception:
             pass
-        self.ws.broadcast_sync({"type": "upload_removed", "upload_id": upload_id})
+        self.ws.send_upload_removed(upload_id, owner)
         self._broadcast_health()
 
     # ------------------------------------------------------------------ tasks
-    def list_tasks(self) -> list[dict[str, Any]]:
+    def list_tasks(self, scope: str | None = None) -> list[dict[str, Any]]:
         with self.lock:
             return [
                 self.tasks[tid].to_public()
                 for tid in reversed(self.task_order)
-                if tid in self.tasks
+                if tid in self.tasks and _owned(self.tasks[tid].owner, scope)
             ]
 
-    def get_task(self, task_id: str) -> TaskRecord | None:
+    def get_task(self, task_id: str, scope: str | None = None) -> TaskRecord | None:
         with self.lock:
-            return self.tasks.get(task_id)
+            rec = self.tasks.get(task_id)
+            if rec is None or not _owned(rec.owner, scope):
+                return None
+            return rec
 
     def _enqueue_task(self, rec: TaskRecord, *, push_to_worker: bool = True) -> dict[str, Any]:
         with self.lock:
@@ -395,7 +410,7 @@ class ServiceManager:
             self.task_order.append(rec.id)
             self._save_tasks_locked()
             pub = rec.to_public()
-        self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+        self.ws.send_task(pub)
         if push_to_worker:
             self.work_queue.put(rec.id)
         self._broadcast_health()
@@ -418,17 +433,31 @@ class ServiceManager:
             self.task_order.append(rec.id)
             self._save_tasks_locked()
             pub = rec.to_public()
-        self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+        self.ws.send_task(pub)
         if push:
             self.work_queue.put(rec.id)
         self._broadcast_health()
         return pub
 
-    def create_tasks(self, req: CreateTasksRequest) -> list[dict[str, Any]]:
+    def create_tasks(
+        self,
+        req: CreateTasksRequest,
+        username: str,
+        *,
+        is_admin: bool = False,
+    ) -> list[dict[str, Any]]:
         if not req.upload_ids and not req.local_paths:
             raise HTTPException(status_code=400, detail="请至少选择一个上传文件或填写服务端本机路径")
 
+        if req.local_paths and not is_admin:
+            raise HTTPException(
+                status_code=403,
+                detail="普通账号不支持使用服务端本机路径，请上传文件后创建任务",
+            )
+
         out_dir_str = clean_user_path(req.output_dir)
+        if out_dir_str and not is_admin:
+            raise HTTPException(status_code=403, detail="普通账号不支持自定义服务端输出目录")
         out_dir = Path(out_dir_str).expanduser().resolve() if out_dir_str else DEFAULT_OUT_DIR
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -438,7 +467,7 @@ class ServiceManager:
         for uid in req.upload_ids:
             with self.lock:
                 up = self.uploads.get(uid)
-            if not up:
+            if not up or (not is_admin and up.owner != username):
                 raise HTTPException(status_code=404, detail=f"上传文件不存在: {uid}")
             if up.status == "failed":
                 raise HTTPException(status_code=400, detail=f"文件上传失败，无法创建任务: {up.filename}")
@@ -467,11 +496,12 @@ class ServiceManager:
                 upload_id=up.id,
                 file_size_bytes=up.file_size_bytes,
                 audio_duration_seconds=up.audio_duration_seconds,
+                owner=username,
             )
             # Insert atomically and re-check under lock in case upload finished during setup
             created.append(self._enqueue_upload_task(rec, uid))
 
-        # 2. From server local paths
+        # 2. From server local paths (admin only)
         resolved_files: list[Path] = []
         for raw in req.local_paths:
             cleaned = clean_user_path(raw)
@@ -512,15 +542,21 @@ class ServiceManager:
                 created_at=now_iso(),
                 file_size_bytes=file_path.stat().st_size,
                 audio_duration_seconds=probe_media_duration(file_path),
+                owner=username,
             )
             created.append(self._enqueue_task(rec, push_to_worker=True))
 
         return created
 
-    def retranscribe_task(self, task_id: str, req: RetranscribeRequest) -> dict[str, Any]:
+    def retranscribe_task(
+        self,
+        task_id: str,
+        req: RetranscribeRequest,
+        scope: str | None = None,
+    ) -> dict[str, Any]:
         with self.lock:
             old = self.tasks.get(task_id)
-        if not old:
+        if not old or not _owned(old.owner, scope):
             raise HTTPException(status_code=404, detail="原任务不存在")
         src_path = Path(old.input_path)
         if not src_path.is_file():
@@ -547,23 +583,25 @@ class ServiceManager:
             upload_id=old.upload_id,
             file_size_bytes=src_path.stat().st_size,
             audio_duration_seconds=old.audio_duration_seconds,
+            owner=old.owner,
         )
         return self._enqueue_task(rec, push_to_worker=True)
 
-    def delete_task(self, task_id: str) -> None:
+    def delete_task(self, task_id: str, scope: str | None = None) -> None:
         with self.lock:
             rec = self.tasks.get(task_id)
-            if not rec:
+            if not rec or not _owned(rec.owner, scope):
                 raise HTTPException(status_code=404, detail="任务不存在")
             if self.active_task_id == task_id or rec.status in {"extracting", "transcribing"}:
                 raise HTTPException(status_code=409, detail="正在执行中的任务无法删除")
+            owner = rec.owner
             self.cancelled_ids.add(task_id)
             self.tasks.pop(task_id, None)
             if task_id in self.task_order:
                 self.task_order.remove(task_id)
             self._save_tasks_locked()
 
-        self.ws.broadcast_sync({"type": "task_removed", "task_id": task_id})
+        self.ws.send_task_removed(task_id, owner)
         self._broadcast_health()
 
     def _update_task(self, task_id: str, *, persist: bool = True, **updates: Any) -> None:
@@ -578,7 +616,7 @@ class ServiceManager:
                 self._save_tasks_locked()
             pub = rec.to_public()
         if pub is not None:
-            self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+            self.ws.send_task(pub)
 
     def _worker_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -598,7 +636,7 @@ class ServiceManager:
                     rec.started_at = now_iso()
                     self._save_tasks_locked()
                     pub = rec.to_public()
-                self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+                self.ws.send_task(pub)
                 self._broadcast_health()
 
                 assert self.engine is not None

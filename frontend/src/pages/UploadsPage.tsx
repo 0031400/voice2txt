@@ -4,9 +4,10 @@ import type { UploadRecord } from "../types/api";
 
 interface UploadsPageProps {
   uploads: UploadRecord[];
+  isAdmin: boolean;
 }
 
-export function UploadsPage({ uploads }: UploadsPageProps) {
+export function UploadsPage({ uploads, isAdmin }: UploadsPageProps) {
   const uploading = uploads.filter((u) => u.status === "uploading").length;
   const ready = uploads.filter((u) => u.status === "ready").length;
   const failed = uploads.filter((u) => u.status === "failed").length;
@@ -15,7 +16,11 @@ export function UploadsPage({ uploads }: UploadsPageProps) {
     <div className="space-y-5">
       <PageHeader
         title="上传任务列表"
-        description="上传音视频文件到服务端，上传进度通过 WebSocket 实时同步；正在上传的文件也可以直接创建转换任务"
+        description={
+          isAdmin
+            ? "上传音视频文件到服务端；管理员可查看所有用户的上传任务，上传进度通过 WebSocket 实时同步"
+            : "上传音视频文件到服务端；上传进度通过 WebSocket 实时同步，正在上传的文件也可以直接创建转换任务"
+        }
       >
         <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-700">
           全部 <span className="font-semibold tabular-nums">{uploads.length}</span>
@@ -33,7 +38,7 @@ export function UploadsPage({ uploads }: UploadsPageProps) {
         )}
       </PageHeader>
 
-      <UploadPanel uploads={uploads} />
+      <UploadPanel uploads={uploads} showOwner={isAdmin} />
     </div>
   );
 }

@@ -75,7 +75,11 @@ uv run python server.py -c config.json
   "device": "auto",
   "ncpu": 4,
   "offline": false,
-  "check_remote": false
+  "check_remote": false,
+  "users": [
+    { "username": "admin", "password": "admin123", "type": "admin" },
+    { "username": "user", "password": "user123", "type": "user" }
+  ]
 }
 ```
 
@@ -84,6 +88,7 @@ uv run python server.py -c config.json
 - `ncpu`：CPU 推理线程数
 - `offline`：纯离线模式，仅使用本地缓存模型（缺失时报错）
 - `check_remote`：启动时联网校验模型更新（默认关闭，优先直连本地缓存；不能与 `offline` 同时为 `true`）
+- `users`：登录账号列表（必填），每项为 `{username, password, type}`，`type` 为 `admin` 或 `user`，至少需要一个 `admin`，用户名不能重复
 
 前端开发模式（热更新，`/api` 与 `/ws` 自动代理到 8000 端口）：
 
@@ -102,9 +107,16 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
 
 ## 功能说明
 
+- **账号与权限**：
+  - 账号密码写在 `config.json` 的 `users` 中，前端需登录后使用
+  - 登录成功后签发 **JWT（HS256）**，有效期 24 小时；签名密钥每次服务启动时随机生成（仅存内存），**服务重启后所有已签发 token 立即失效**，需要重新登录；登出会把该 token 的 `jti` 加入撤销名单
+  - 其他接口通过 `Authorization: Bearer <token>` 携带；WebSocket 用 `/ws?token=<token>`；下载链接支持 `?token=<token>`
+  - `user`：只能看到并操作自己的上传任务与转换任务；不能使用服务端本机路径、服务端目录浏览和自定义输出目录，任务统一输出到默认 `out/` 目录
+  - `admin`：可以查看与控制所有用户的上传与任务（查看结果/下载/重新转写/删除），可使用服务端本机路径、目录浏览和自定义输出目录
+  - WebSocket 事件按归属过滤：普通用户只会收到自己的上传/任务事件，管理员会收到全部事件
 - **模型常驻**：服务启动时加载一次模型，所有任务复用同一实例，不再重复耗加载时间。
 - **WebSocket 实时进展**（`/ws`）：
-  - 连接时下发 `snapshot`（健康状态、上传列表、任务列表）
+  - 连接时下发 `snapshot`（当前用户、健康状态、可见的上传列表与任务列表）
   - 上传进度 `upload_updated`、上传移除 `upload_removed`
   - 任务进度 `task_updated`：排队 → 提取音频 → VAD 分段 → 逐段识别（百分比）→ 标点/时间轴 → 完成/失败，以及 `task_removed`
   - 健康状态 `health_updated`（队列数、运行数、上传中数量）
@@ -120,16 +132,21 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
 
 ## 主要 API
 
+除 `/api/auth/login` 与前端静态资源外，所有接口均需携带 `Authorization: Bearer <token>`。
+
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| GET | `/api/health` | 服务与模型状态 |
+| POST | `/api/auth/login` | 登录 `{username, password}`，返回 `{token, user}`（JWT） |
+| POST | `/api/auth/logout` | 登出并撤销当前 token |
+| GET | `/api/auth/me` | 当前登录用户 `{username, role}` |
+| GET | `/api/health` | 服务与模型状态（普通用户仅统计自己的任务） |
 | POST | `/api/uploads/init` | 初始化上传 `{filename, size_bytes}`，返回 `upload.id` |
 | PUT | `/api/uploads/{id}/content` | 以 `application/octet-stream` 流式上传文件内容 |
-| GET / DELETE | `/api/uploads`、`/api/uploads/{id}` | 上传列表 / 删除上传文件 |
-| POST | `/api/tasks` | 创建任务 `{upload_ids, local_paths, output_dir, format, timestamps, hotword, batch_size_s, recursive}` |
-| GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务 |
-| GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件 |
+| GET / DELETE | `/api/uploads`、`/api/uploads/{id}` | 上传列表 / 删除上传文件（普通用户仅自己的） |
+| POST | `/api/tasks` | 创建任务 `{upload_ids, local_paths, output_dir, format, timestamps, hotword, batch_size_s, recursive}`（`local_paths`、`output_dir` 仅 admin） |
+| GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务（普通用户仅自己的） |
+| GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件（支持 `?token=`） |
 | POST | `/api/tasks/{id}/retranscribe` | 按新参数重新转写 |
 | DELETE | `/api/tasks/{id}` | 删除任务 |
-| GET | `/api/fs/browse?path=` | 浏览服务端目录（不传 path 返回磁盘根与快捷入口） |
+| GET | `/api/fs/browse?path=` | 浏览服务端目录（仅 admin） |
 | WS | `/ws` | 实时事件推送 |
