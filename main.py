@@ -165,7 +165,40 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="禁用 ct-punc 标点恢复",
     )
+    parser.add_argument(
+        "--check-remote",
+        action="store_true",
+        help="启用远端模型版本校验/更新（默认优先直连本地缓存，跳过联网检查）",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="强制纯离线模式，仅使用本地缓存模型，缺失时直接报错",
+    )
     return parser.parse_args()
+
+
+def resolve_model_source(alias: str, *, check_remote: bool, offline: bool) -> str:
+    if os.path.exists(alias) or check_remote:
+        return alias
+
+    from funasr.download.name_maps_from_hub import name_maps_ms
+    from modelscope.hub.snapshot_download import snapshot_download
+
+    model_id = name_maps_ms.get(alias, alias)
+    try:
+        local_dir = snapshot_download(model_id, revision="master", local_files_only=True)
+        if local_dir and os.path.isdir(local_dir):
+            return local_dir
+    except Exception as exc:
+        if offline:
+            raise RuntimeError(
+                f"离线模式下未找到本地缓存模型 '{alias}' ({model_id}): {exc}"
+            ) from exc
+
+    if offline:
+        raise RuntimeError(f"离线模式下未找到本地缓存模型 '{alias}' ({model_id})。")
+    return alias
 
 
 def main() -> int:
@@ -195,6 +228,20 @@ def main() -> int:
         print("提示: 生成时间戳/SRT需要标点模型支持，已自动忽略 --no-punc。", file=sys.stderr)
         punc_model = "ct-punc"
 
+    asr_source = resolve_model_source(
+        "paraformer-zh", check_remote=args.check_remote, offline=args.offline
+    )
+    vad_source = (
+        resolve_model_source(vad_model, check_remote=args.check_remote, offline=args.offline)
+        if vad_model
+        else None
+    )
+    punc_source = (
+        resolve_model_source(punc_model, check_remote=args.check_remote, offline=args.offline)
+        if punc_model
+        else None
+    )
+
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="voice2txt_") as tmp_dir:
         wav_path = Path(tmp_dir) / "audio_16k.wav"
@@ -203,16 +250,16 @@ def main() -> int:
 
         print(f"[2/3] 正在加载 Paraformer-zh 模型 (device={device}, ncpu={args.ncpu})...", file=sys.stderr)
         model_kwargs: dict[str, Any] = {
-            "model": "paraformer-zh",
+            "model": asr_source,
             "device": device,
             "ncpu": args.ncpu,
             "disable_update": True,
         }
-        if vad_model:
-            model_kwargs["vad_model"] = vad_model
+        if vad_source:
+            model_kwargs["vad_model"] = vad_source
             model_kwargs["vad_kwargs"] = {"max_single_segment_time": 60000}
-        if punc_model:
-            model_kwargs["punc_model"] = punc_model
+        if punc_source:
+            model_kwargs["punc_model"] = punc_source
 
         model = AutoModel(**model_kwargs)
 
