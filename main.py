@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -25,12 +24,6 @@ def parse_args() -> argparse.Namespace:
         "--device",
         default="auto",
         help="推理设备，如 cpu、cuda:0，默认 auto（有 CUDA 用 GPU，否则用 CPU）",
-    )
-    parser.add_argument(
-        "--ncpu",
-        type=int,
-        default=max(1, os.cpu_count() or 4),
-        help="CPU 推理线程数，默认使用全部逻辑核心",
     )
     parser.add_argument(
         "--batch-size-s",
@@ -87,12 +80,11 @@ def main() -> int:
         use_punc = True
 
     print(
-        f"[1/3] 正在加载 Paraformer-zh 模型 (device={args.device}, ncpu={args.ncpu})...",
+        f"[1/3] 正在加载 Paraformer-zh 模型 (device={args.device})...",
         file=sys.stderr,
     )
     engine = ParaformerEngine(
         device=args.device,
-        ncpu=args.ncpu,
         use_vad=use_vad,
         use_punc=use_punc,
         check_remote=args.check_remote,

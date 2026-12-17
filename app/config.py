@@ -55,7 +55,7 @@ def sanitize_filename(name: str) -> str:
     return base[:180]
 
 
-_ALLOWED_SERVER_CONFIG_KEYS = {"host", "port", "device", "ncpu", "offline", "check_remote", "users"}
+_ALLOWED_SERVER_CONFIG_KEYS = {"host", "port", "device", "offline", "check_remote", "users"}
 _ALLOWED_USER_KEYS = {"username", "password", "type"}
 _USER_TYPES = {"admin", "user"}
 
@@ -72,7 +72,6 @@ class ServerConfig:
     host: str = "127.0.0.1"
     port: int = 8000
     device: str = "auto"
-    ncpu: int = 4
     offline: bool = False
     check_remote: bool = False
     users: list[UserConfig] = field(default_factory=list)
@@ -80,7 +79,6 @@ class ServerConfig:
     def engine_cfg(self) -> dict[str, Any]:
         return {
             "device": self.device,
-            "ncpu": self.ncpu,
             "check_remote": self.check_remote,
             "offline": self.offline,
         }
@@ -151,10 +149,6 @@ def parse_server_config(data: Any) -> ServerConfig:
     if not isinstance(device, str) or not device.strip():
         raise ValueError("配置项 'device' 必须是非空字符串，例如 auto / cpu / cuda:0")
 
-    ncpu = data.get("ncpu", 4)
-    if isinstance(ncpu, bool) or not isinstance(ncpu, int) or ncpu < 1:
-        raise ValueError("配置项 'ncpu' 必须是 >= 1 的整数")
-
     offline = _config_bool(data.get("offline", False), "offline")
     check_remote = _config_bool(data.get("check_remote", False), "check_remote")
     if offline and check_remote:
@@ -168,7 +162,6 @@ def parse_server_config(data: Any) -> ServerConfig:
         host=host.strip(),
         port=port,
         device=device.strip(),
-        ncpu=ncpu,
         offline=offline,
         check_remote=check_remote,
         users=users,

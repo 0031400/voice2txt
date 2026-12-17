@@ -76,7 +76,6 @@ uv run python server.py -c config.json
   "host": "127.0.0.1",
   "port": 8000,
   "device": "auto",
-  "ncpu": 4,
   "offline": false,
   "check_remote": false,
   "users": [
@@ -88,7 +87,7 @@ uv run python server.py -c config.json
 
 - `host` / `port`：监听地址与端口
 - `device`：推理设备，`auto`（有 CUDA 用 GPU，否则 CPU）/ `cpu` / `cuda:0`
-- `ncpu`：CPU 推理线程数
+- CPU 推理线程数不需要配置：始终自动使用系统逻辑 CPU 数量（`os.cpu_count()`）
 - `offline`：纯离线模式，仅使用本地缓存模型（缺失时报错）
 - `check_remote`：启动时联网校验模型更新（默认关闭，优先直连本地缓存；不能与 `offline` 同时为 `true`）
 - `users`：登录账号列表（必填），每项为 `{username, password, type}`，`type` 为 `admin` 或 `user`，至少需要一个 `admin`，用户名不能重复

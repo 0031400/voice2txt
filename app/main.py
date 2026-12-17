@@ -21,7 +21,7 @@ from app.ws import ConnectionManager
 
 
 def create_app(cfg: dict[str, Any], users: list[UserConfig]) -> FastAPI:
-    """Create the FastAPI app. `cfg` provides device/ncpu/check_remote/offline; `users` are login accounts."""
+    """Create the FastAPI app. `cfg` provides device/check_remote/offline; `users` are login accounts."""
     auth = AuthManager(users)
     ws_manager = ConnectionManager()
     manager = ServiceManager(cfg, ws_manager)

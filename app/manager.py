@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import shutil
@@ -98,12 +99,11 @@ class ServiceManager:
     def start(self) -> None:
         print(
             f"[voice2txt-server] 正在启动并加载 Paraformer-zh 模型 "
-            f"(device={self.engine_cfg['device']}, ncpu={self.engine_cfg['ncpu']})...",
+            f"(device={self.engine_cfg['device']})...",
             flush=True,
         )
         self.engine = ParaformerEngine(
             device=self.engine_cfg["device"],
-            ncpu=self.engine_cfg["ncpu"],
             use_vad=True,
             use_punc=True,
             check_remote=self.engine_cfg["check_remote"],
@@ -243,7 +243,7 @@ class ServiceManager:
             "status": "ok",
             "ready": engine is not None,
             "device": engine.device if engine else self.engine_cfg["device"],
-            "ncpu": engine.ncpu if engine else self.engine_cfg["ncpu"],
+            "ncpu": engine.ncpu if engine else max(1, os.cpu_count() or 1),
             "model_load_seconds": engine.load_seconds if engine else None,
             "models": ["paraformer-zh", "fsmn-vad", "ct-punc"],
             "queued_count": queued_count,

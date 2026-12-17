@@ -229,7 +229,6 @@ class ParaformerEngine:
         self,
         *,
         device: str = "auto",
-        ncpu: int | None = None,
         use_vad: bool = True,
         use_punc: bool = True,
         check_remote: bool = False,
@@ -246,7 +245,8 @@ class ParaformerEngine:
         if resolved_device == "auto":
             resolved_device = "cuda:0" if torch.cuda.is_available() else "cpu"
 
-        resolved_ncpu = ncpu if ncpu and ncpu > 0 else max(1, os.cpu_count() or 4)
+        # Always use the system's logical CPU count for inference threads.
+        resolved_ncpu = max(1, os.cpu_count() or 1)
 
         vad_model = "fsmn-vad" if use_vad else None
         punc_model = "ct-punc" if use_punc else None
