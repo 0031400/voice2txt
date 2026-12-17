@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, AudioLines } from "lucide-react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { TopNav } from "./components/TopNav";
+import { Sidebar } from "./components/Sidebar";
+import { TopStatus } from "./components/TopStatus";
 import { useVoice2TxtWs } from "./hooks/useVoice2TxtWs";
 import { LoginPage } from "./pages/LoginPage";
 import { NewTaskPage } from "./pages/NewTaskPage";
@@ -86,11 +87,13 @@ export default function App() {
   if (!token || !user) {
     if (checking) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f4f8fd] text-slate-500">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-blue-500 shadow-lg shadow-sky-400/30">
-            <AudioLines className="h-6 w-6 text-white" />
+        <div className="flex min-h-screen items-center justify-center bg-white">
+          <div className="flex flex-col items-center gap-3 text-[#8f8f8f]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0d0d0d] text-white">
+              <AudioLines className="h-5 w-5 animate-pulse" />
+            </div>
+            <span className="text-sm">正在验证登录状态...</span>
           </div>
-          <span className="text-sm">正在验证登录状态...</span>
         </div>
       );
     }
@@ -100,42 +103,44 @@ export default function App() {
   const isAdmin = user.role === "admin";
 
   return (
-    <div className="relative min-h-screen bg-[#f4f8fd] text-slate-800">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(55%_38%_at_15%_0%,rgba(56,189,248,0.14),transparent),radial-gradient(45%_32%_at_90%_0%,rgba(59,130,246,0.10),transparent)]" />
+    <div className="flex min-h-screen bg-white text-[#0d0d0d]">
+      <Sidebar user={user} onLogout={() => void handleLogout()} />
 
-      <TopNav wsState={wsState} health={health} user={user} onLogout={() => void handleLogout()} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopStatus wsState={wsState} health={health} />
 
-      {lastError && (
-        <div className="relative mx-auto mt-4 flex w-full max-w-6xl items-center gap-2 px-4 text-sm text-amber-600 lg:px-6">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{lastError}</span>
-        </div>
-      )}
+        {lastError && (
+          <div className="mx-auto mt-4 flex w-full max-w-5xl items-center gap-2 px-5 text-sm text-amber-700 md:px-8">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{lastError}</span>
+          </div>
+        )}
 
-      <main className="relative mx-auto w-full max-w-6xl px-4 py-6 lg:px-6 lg:py-8">
-        <Routes>
-          <Route path="/" element={<Navigate to="/tasks" replace />} />
-          <Route
-            path="/tasks"
-            element={
-              <TasksPage
-                tasks={tasks}
-                isAdmin={isAdmin}
-                activeTaskId={health?.active_task_id ?? null}
-                resultTaskId={resultTaskId}
-                onOpenResult={setResultTaskId}
-                onCloseResult={() => setResultTaskId(null)}
-              />
-            }
-          />
-          <Route
-            path="/new"
-            element={<NewTaskPage uploads={uploads} health={health} isAdmin={isAdmin} />}
-          />
-          <Route path="/uploads" element={<UploadsPage uploads={uploads} isAdmin={isAdmin} />} />
-          <Route path="*" element={<Navigate to="/tasks" replace />} />
-        </Routes>
-      </main>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-7 md:px-8 md:py-9">
+          <Routes>
+            <Route path="/" element={<Navigate to="/tasks" replace />} />
+            <Route
+              path="/tasks"
+              element={
+                <TasksPage
+                  tasks={tasks}
+                  isAdmin={isAdmin}
+                  activeTaskId={health?.active_task_id ?? null}
+                  resultTaskId={resultTaskId}
+                  onOpenResult={setResultTaskId}
+                  onCloseResult={() => setResultTaskId(null)}
+                />
+              }
+            />
+            <Route
+              path="/new"
+              element={<NewTaskPage uploads={uploads} health={health} isAdmin={isAdmin} />}
+            />
+            <Route path="/uploads" element={<UploadsPage uploads={uploads} isAdmin={isAdmin} />} />
+            <Route path="*" element={<Navigate to="/tasks" replace />} />
+          </Routes>
+        </main>
+      </div>
     </div>
   );
 }

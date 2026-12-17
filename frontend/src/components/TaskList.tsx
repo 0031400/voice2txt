@@ -46,19 +46,19 @@ export function TaskList({ tasks, showOwner = false, activeTaskId, onOpenResult 
   }, [tasks, filter, query]);
 
   return (
-    <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm shadow-sky-900/5 sm:p-6">
+    <section className="rounded-3xl border border-[#e5e5e5] bg-white p-5 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-          <ListChecks className="h-4 w-4 text-sky-500" />
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-[#0d0d0d]">
+          <ListChecks className="h-4 w-4 text-[#5d5d5d]" />
           任务队列
         </h2>
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-300" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a3a3a3]" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="按文件名筛选..."
-            className="w-52 rounded-xl border border-sky-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+            className="w-56 rounded-full border border-[#e5e5e5] bg-white py-2 pl-9 pr-4 text-xs text-[#0d0d0d] outline-none placeholder:text-[#b4b4b4] transition focus:border-[#0d0d0d] focus:ring-2 focus:ring-black/5"
           />
         </div>
       </div>
@@ -71,16 +71,16 @@ export function TaskList({ tasks, showOwner = false, activeTaskId, onOpenResult 
               key={f.key}
               type="button"
               onClick={() => setFilter(f.key)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                 active
-                  ? "border-sky-500 bg-sky-500 text-white shadow-sm shadow-sky-500/25"
-                  : "border-sky-100 bg-sky-50/50 text-slate-500 hover:border-sky-200 hover:text-sky-600"
+                  ? "border-[#0d0d0d] bg-[#0d0d0d] text-white"
+                  : "border-[#e5e5e5] bg-white text-[#5d5d5d] hover:bg-[#f7f7f7] hover:text-[#0d0d0d]"
               }`}
             >
               {f.label}
               <span
-                className={`rounded-full px-1.5 text-[10px] ${
-                  active ? "bg-white/25 text-white" : "bg-white text-slate-400"
+                className={`rounded-full px-1.5 text-[10px] tabular-nums ${
+                  active ? "bg-white/20 text-white" : "bg-[#f4f4f4] text-[#8f8f8f]"
                 }`}
               >
                 {counts[f.key]}
@@ -91,16 +91,16 @@ export function TaskList({ tasks, showOwner = false, activeTaskId, onOpenResult 
       </div>
 
       {filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-sky-200 bg-sky-50/30 py-16 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-100 text-sky-400">
+        <div className="flex flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-[#e5e5e5] py-16 text-center">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f4f4f4] text-[#8f8f8f]">
             <ListChecks className="h-5 w-5" />
           </div>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-[#5d5d5d]">
             {tasks.length === 0 ? "还没有转换任务" : "当前筛选条件下没有任务"}
           </p>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#8f8f8f]">
             {tasks.length === 0
-              ? "前往「新建任务」选择上传文件或服务端本机路径，模型常驻内存无需等待加载"
+              ? "前往「新建任务」从文件列表中选择文件，模型常驻内存无需等待加载"
               : "切换上方筛选条件查看更多任务"}
           </p>
         </div>

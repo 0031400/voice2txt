@@ -77,20 +77,14 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
 
   return (
     <li
-      className={`rounded-2xl border px-4 py-3.5 transition ${
+      className={`rounded-2xl border bg-white px-4 py-4 transition ${
         isActive
-          ? "border-sky-300 bg-sky-50/60 shadow-sm shadow-sky-500/10"
-          : "border-sky-100 bg-white hover:border-sky-200"
+          ? "border-[#0d0d0d] bg-[#fafafa]"
+          : "border-[#e5e5e5] hover:border-[#cfcfcf]"
       }`}
     >
       <div className="flex items-start gap-3">
-        <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-            task.source_type === "upload"
-              ? "bg-sky-100 text-sky-600"
-              : "bg-blue-50 text-blue-500"
-          }`}
-        >
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f4f4f4] text-[#5d5d5d]">
           {task.source_type === "upload" ? (
             <Upload className="h-4 w-4" />
           ) : (
@@ -101,14 +95,14 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="truncate text-sm font-medium text-slate-700"
+              className="truncate text-sm font-medium text-[#0d0d0d]"
               title={task.source_label}
             >
               {task.source_label}
             </span>
             {showOwner && (
               <span
-                className="inline-flex shrink-0 items-center rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                className="inline-flex shrink-0 items-center rounded-full bg-[#f0f0f0] px-2 py-0.5 text-[10px] font-medium text-[#5d5d5d]"
                 title="任务所属用户"
               >
                 归属 {task.owner || "未知"}
@@ -125,13 +119,13 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
                 ? ` ${progress}%`
                 : ""}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-100 bg-sky-50/60 px-2 py-0.5 text-[10px] font-medium uppercase text-sky-600">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#e5e5e5] px-2 py-0.5 text-[10px] font-medium uppercase text-[#5d5d5d]">
               <FormatIcon className="h-3 w-3" />
               {task.format}
             </span>
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#8f8f8f]">
             <span className="inline-flex items-center gap-1">
               <Clock className="h-3 w-3" />
               {formatDateTime(task.created_at)}
@@ -146,7 +140,7 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
               </span>
             )}
             {isCompleted && task.total_seconds != null && (
-              <span className="text-emerald-600">
+              <span className="text-emerald-700">
                 转写耗时 {task.total_seconds.toFixed(1)}s
                 {task.transcribe_seconds != null
                   ? `（识别 ${task.transcribe_seconds.toFixed(1)}s）`
@@ -155,7 +149,7 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
             )}
           </div>
 
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs text-[#5d5d5d]">
             {task.status === "failed" && task.error ? (
               <span className="inline-flex items-start gap-1 text-rose-600">
                 <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -167,7 +161,7 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
           </div>
 
           {statusMeta.active && (
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sky-100">
+            <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-[#ececec]">
               <div
                 className={`h-full rounded-full ${statusMeta.barClass} transition-[width] duration-300`}
                 style={{
@@ -184,13 +178,13 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
           )}
 
           {isCompleted && task.text_preview && (
-            <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 text-xs leading-relaxed text-slate-500">
+            <div className="mt-3 rounded-2xl bg-[#f7f7f7] px-4 py-3 text-[13px] leading-relaxed text-[#5d5d5d]">
               {task.text_preview}
             </div>
           )}
 
           {isCompleted && (
-            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#a3a3a3]">
               <FileAudio className="h-3 w-3 shrink-0" />
               <span className="truncate" title={task.output_path}>
                 {task.output_path}
@@ -198,15 +192,15 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
             </div>
           )}
 
-          {actionError && <div className="mt-1.5 text-[11px] text-rose-500">{actionError}</div>}
+          {actionError && <div className="mt-1.5 text-[11px] text-rose-600">{actionError}</div>}
 
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {isCompleted && task.output_exists && (
               <>
                 <button
                   type="button"
                   onClick={onOpenResult}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm shadow-sky-500/25 transition hover:bg-sky-600"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#2f2f2f]"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   查看结果
@@ -214,7 +208,7 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
                 <a
                   href={getTaskDownloadUrl(task.id)}
                   download
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0d0d0d] transition hover:bg-[#f7f7f7]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   下载
@@ -226,7 +220,7 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
                 type="button"
                 disabled={busy}
                 onClick={() => void handleRetranscribe()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs text-slate-600 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-3.5 py-1.5 text-xs text-[#5d5d5d] transition hover:bg-[#f7f7f7] hover:text-[#0d0d0d] disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 按相同参数重新转写
@@ -237,7 +231,7 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
               disabled={busy || isRunning || task.status === "waiting_upload"}
               onClick={() => void handleDelete()}
               title={isRunning ? "正在执行的任务无法删除" : "删除任务记录"}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-[#8f8f8f] transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" />
               删除

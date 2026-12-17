@@ -50,37 +50,37 @@ export const TASK_STATUS_META: Record<
 > = {
   waiting_upload: {
     label: "等待上传",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-    barClass: "bg-amber-400",
+    badgeClass: "bg-amber-50 text-amber-700 border-amber-100",
+    barClass: "bg-[#0d0d0d]",
     active: true,
   },
   queued: {
     label: "排队中",
-    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
-    barClass: "bg-slate-400",
+    badgeClass: "bg-[#f4f4f4] text-[#5d5d5d] border-transparent",
+    barClass: "bg-[#b4b4b4]",
     active: true,
   },
   extracting: {
     label: "提取音频",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
-    barClass: "bg-sky-400",
+    badgeClass: "bg-sky-50 text-sky-700 border-sky-100",
+    barClass: "bg-[#0d0d0d]",
     active: true,
   },
   transcribing: {
     label: "识别转写中",
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-    barClass: "bg-blue-500",
+    badgeClass: "bg-blue-50 text-blue-700 border-blue-100",
+    barClass: "bg-[#0d0d0d]",
     active: true,
   },
   completed: {
     label: "已完成",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-100",
     barClass: "bg-emerald-500",
     active: false,
   },
   failed: {
     label: "失败",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+    badgeClass: "bg-rose-50 text-rose-700 border-rose-100",
     barClass: "bg-rose-500",
     active: false,
   },
@@ -92,14 +92,14 @@ export const UPLOAD_STATUS_META: Record<
 > = {
   uploading: {
     label: "上传中",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeClass: "bg-amber-50 text-amber-700 border-amber-100",
   },
   ready: {
     label: "已就绪",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-100",
   },
   failed: {
     label: "失败",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+    badgeClass: "bg-rose-50 text-rose-700 border-rose-100",
   },
 };

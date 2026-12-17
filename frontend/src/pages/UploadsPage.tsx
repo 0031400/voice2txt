@@ -13,7 +13,7 @@ export function UploadsPage({ uploads, isAdmin }: UploadsPageProps) {
   const failed = uploads.filter((u) => u.status === "failed").length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="上传任务列表"
         description={
@@ -22,23 +22,29 @@ export function UploadsPage({ uploads, isAdmin }: UploadsPageProps) {
             : "文件保存到 in/<用户名>/<uuid>.<后缀>；可重命名、删除，上传中的文件也可以直接创建转换任务"
         }
       >
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-700">
-          全部 <span className="font-semibold tabular-nums">{uploads.length}</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
-          上传中 <span className="font-semibold tabular-nums">{uploading}</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
-          已就绪 <span className="font-semibold tabular-nums">{ready}</span>
-        </span>
-        {failed > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700">
-            失败 <span className="font-semibold tabular-nums">{failed}</span>
-          </span>
-        )}
+        <StatItem dot="bg-[#0d0d0d]" label="全部" value={uploads.length} />
+        <StatItem dot="bg-amber-500" label="上传中" value={uploading} />
+        <StatItem dot="bg-emerald-500" label="已就绪" value={ready} />
+        {failed > 0 && <StatItem dot="bg-rose-500" label="失败" value={failed} />}
       </PageHeader>
 
       <UploadPanel uploads={uploads} showOwner={isAdmin} />
     </div>
+  );
+}
+
+interface StatItemProps {
+  dot: string;
+  label: string;
+  value: number;
+}
+
+function StatItem({ dot, label, value }: StatItemProps) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-3 py-1 text-xs text-[#5d5d5d]">
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      {label}
+      <span className="font-medium tabular-nums text-[#0d0d0d]">{value}</span>
+    </span>
   );
 }

@@ -33,7 +33,8 @@ voice2txt/
 │       │   ├── NewTaskPage.tsx      # 新建任务
 │       │   └── UploadsPage.tsx      # 上传任务列表（文件列表）
 │       └── components/
-│           ├── TopNav.tsx           # 浅蓝主题顶部导航（三个页面切换 + 用户/连接/模型状态）
+│           ├── Sidebar.tsx          # ChatGPT 风格左侧导航栏（三个页面切换 + 用户信息/退出）
+│           ├── TopStatus.tsx        # 顶部右侧状态条（WebSocket 连接、模型状态、队列计数）
 │           ├── PageHeader.tsx       # 页面标题与右侧统计
 │           ├── UploadPanel.tsx      # 拖拽/选择上传、实时进度、重命名、删除
 │           ├── CreateTaskPanel.tsx  # 从文件列表勾选文件（含上传中）+ 转写参数

@@ -115,7 +115,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
   }
 
   return (
-    <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm shadow-sky-900/5 sm:p-6">
+    <section className="rounded-3xl border border-[#e5e5e5] bg-white p-5 sm:p-6">
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -128,20 +128,20 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
           void startUploads(e.dataTransfer.files);
         }}
         onClick={() => inputRef.current?.click()}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-10 text-center transition ${
+        className={`flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-3xl border border-dashed px-4 py-12 text-center transition ${
           dragging
-            ? "border-sky-400 bg-sky-50"
-            : "border-sky-200 bg-sky-50/40 hover:border-sky-300 hover:bg-sky-50/80"
+            ? "border-[#0d0d0d] bg-[#f4f4f4]"
+            : "border-[#d4d4d4] bg-[#fafafa] hover:border-[#8f8f8f] hover:bg-[#f7f7f7]"
         }`}
       >
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-100 text-sky-500">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#e5e5e5] bg-white text-[#0d0d0d]">
           <Upload className="h-5 w-5" />
         </div>
-        <div className="text-sm font-medium text-slate-700">
-          拖拽音视频文件到此处，或 <span className="text-sky-600">点击选择文件</span>
+        <div className="text-sm font-medium text-[#0d0d0d]">
+          拖拽音视频文件到此处，或 <span className="underline underline-offset-4">点击选择文件</span>
         </div>
-        <div className="text-xs text-slate-400">
-          文件将保存到服务端 <code className="rounded bg-white px-1 py-0.5 text-sky-600">in/&lt;用户名&gt;/&lt;uuid&gt;.&lt;后缀&gt;</code>，可一次选择多个文件
+        <div className="max-w-md text-xs leading-relaxed text-[#8f8f8f]">
+          文件将保存到服务端 <code className="rounded-md bg-white px-1.5 py-0.5 text-[#5d5d5d] ring-1 ring-[#e5e5e5]">in/&lt;用户名&gt;/&lt;uuid&gt;.&lt;后缀&gt;</code>，可一次选择多个文件
         </div>
         <input
           ref={inputRef}
@@ -156,21 +156,21 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
       </div>
 
       {error && (
-        <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-600">
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
           <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="mt-6">
+      <div className="mt-7">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-700">
+          <h2 className="text-sm font-semibold text-[#0d0d0d]">
             文件列表
-            <span className="ml-1.5 text-xs font-normal text-slate-400">({uploads.length})</span>
+            <span className="ml-1.5 text-xs font-normal text-[#8f8f8f]">({uploads.length})</span>
           </h2>
           <Link
             to="/new"
-            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-3 py-1.5 text-xs font-medium text-[#0d0d0d] transition hover:bg-[#f7f7f7]"
           >
             <CirclePlus className="h-3.5 w-3.5" />
             用这些文件新建任务
@@ -178,11 +178,11 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
         </div>
 
         {uploads.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-sky-200 py-12 text-center text-sm text-slate-400">
+          <div className="rounded-3xl border border-dashed border-[#e5e5e5] py-12 text-center text-sm text-[#8f8f8f]">
             还没有上传文件
           </div>
         ) : (
-          <ul className="space-y-2.5">
+          <ul className="space-y-2">
             {uploads.map((up) => {
               const meta = UPLOAD_STATUS_META[up.status];
               const local = clientProgress[up.id];
@@ -202,10 +202,10 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
               return (
                 <li
                   key={up.id}
-                  className="rounded-2xl border border-sky-100 bg-white px-4 py-3 transition hover:border-sky-200"
+                  className="rounded-2xl border border-[#e5e5e5] bg-white px-4 py-3 transition hover:bg-[#fafafa]"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-500">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f4f4f4] text-[#5d5d5d]">
                       {isVideo ? <FileVideo className="h-4 w-4" /> : <FileAudio className="h-4 w-4" />}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -220,38 +220,38 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                               if (e.key === "Enter") void confirmRename(up);
                               if (e.key === "Escape") setEditingId(null);
                             }}
-                            className="min-w-0 flex-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-sm text-slate-700 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                            className="min-w-0 flex-1 rounded-xl border border-[#0d0d0d] bg-white px-3 py-1.5 text-sm text-[#0d0d0d] outline-none focus:ring-2 focus:ring-black/5"
                           />
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => void confirmRename(up)}
                             title="保存名称"
-                            className="rounded-lg p-1.5 text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40"
+                            className="rounded-full bg-[#0d0d0d] p-1.5 text-white transition hover:bg-[#2f2f2f] disabled:opacity-40"
                           >
-                            <Check className="h-4 w-4" />
+                            <Check className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => setEditingId(null)}
                             title="取消"
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-sky-50 hover:text-slate-600 disabled:opacity-40"
+                            className="rounded-full p-1.5 text-[#8f8f8f] transition hover:bg-[#f0f0f0] hover:text-[#0d0d0d] disabled:opacity-40"
                           >
-                            <X className="h-4 w-4" />
+                            <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       ) : (
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className="truncate text-sm font-medium text-slate-700"
+                            className="truncate text-sm font-medium text-[#0d0d0d]"
                             title={up.filename}
                           >
                             {up.filename}
                           </span>
                           {showOwner && (
                             <span
-                              className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                              className="shrink-0 rounded-full bg-[#f4f4f4] px-2 py-0.5 text-[10px] font-medium text-[#5d5d5d]"
                               title="文件所属用户"
                             >
                               归属 {up.owner || "未知"}
@@ -264,7 +264,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                           </span>
                         </div>
                       )}
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#8f8f8f]">
                         <span>
                           {formatBytes(bytes)} / {formatBytes(totalBytes)}
                         </span>
@@ -272,12 +272,12 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                           <span>时长 {formatDuration(up.audio_duration_seconds)}</span>
                         )}
                         <span
-                          className="font-mono text-[10px] text-slate-400"
+                          className="font-mono text-[11px] text-[#a3a3a3]"
                           title={`存储路径: ${up.stored_path}`}
                         >
                           存储文件 {storedFileName(up.stored_path)}
                         </span>
-                        {up.error && <span className="text-rose-500">{up.error}</span>}
+                        {up.error && <span className="text-rose-600">{up.error}</span>}
                       </div>
                     </div>
                     {!isEditing && (
@@ -287,7 +287,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                           disabled={busy || up.status === "uploading"}
                           onClick={() => startRename(up)}
                           title={up.status === "uploading" ? "上传中无法重命名" : "重命名"}
-                          className="rounded-lg p-2 text-slate-400 transition hover:bg-sky-50 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-full p-2 text-[#8f8f8f] transition hover:bg-[#f0f0f0] hover:text-[#0d0d0d] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
@@ -296,7 +296,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                           disabled={busy || up.status === "uploading"}
                           onClick={() => void handleDelete(up)}
                           title={up.status === "uploading" ? "上传中无法删除" : "删除文件"}
-                          className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="rounded-full p-2 text-[#8f8f8f] transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -305,9 +305,9 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                   </div>
 
                   {up.status === "uploading" && (
-                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sky-100">
+                    <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-[#ececec]">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-400 to-blue-500 transition-[width] duration-200"
+                        className="h-full rounded-full bg-[#0d0d0d] transition-[width] duration-200"
                         style={{ width: `${pct}%` }}
                       />
                     </div>

@@ -64,27 +64,24 @@ export function ResultDrawer({ taskId, task, onClose }: ResultDrawerProps) {
   const title = task?.source_label ? fileNameFromPath(task.source_label) : "转写结果";
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex justify-end bg-slate-900/25 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/35 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="flex h-full w-full max-w-2xl flex-col border-l border-sky-100 bg-white shadow-2xl shadow-sky-900/15"
+        className="flex h-full w-full max-w-2xl flex-col border-l border-[#ececec] bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-sky-100 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[#ececec] px-6 py-5">
           <div className="min-w-0">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <FileText className="h-4 w-4 text-sky-500" />
+            <h3 className="flex items-center gap-2 text-base font-semibold text-[#0d0d0d]">
+              <FileText className="h-4 w-4 text-[#5d5d5d]" />
               <span className="truncate" title={title}>
                 {title}
               </span>
             </h3>
-            <p className="mt-1 truncate text-xs text-slate-400" title={result?.output_path}>
+            <p className="mt-1 truncate text-xs text-[#8f8f8f]" title={result?.output_path}>
               {result?.output_path ?? task?.output_path ?? ""}
             </p>
             {task && (
-              <p className="mt-0.5 text-[11px] text-slate-400">
+              <p className="mt-0.5 text-[11px] text-[#a3a3a3]">
                 完成于 {formatDateTime(task.finished_at)}
                 {task.total_seconds != null ? ` · 转写耗时 ${task.total_seconds.toFixed(1)}s` : ""}
               </p>
@@ -93,21 +90,21 @@ export function ResultDrawer({ taskId, task, onClose }: ResultDrawerProps) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-sky-50 hover:text-slate-600"
+            className="rounded-full p-1.5 text-[#8f8f8f] transition hover:bg-[#f4f4f4] hover:text-[#0d0d0d]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-sky-100/80 bg-sky-50/40 px-5 py-3">
+        <div className="flex items-center gap-2 border-b border-[#f0f0f0] px-6 py-3">
           <button
             type="button"
             disabled={!result}
             onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#2f2f2f] disabled:opacity-40"
           >
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-500" />
+              <Check className="h-3.5 w-3.5" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
             )}
@@ -116,30 +113,30 @@ export function ResultDrawer({ taskId, task, onClose }: ResultDrawerProps) {
           <a
             href={getTaskDownloadUrl(taskId)}
             download
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0d0d0d] transition hover:bg-[#f7f7f7]"
           >
             <Download className="h-3.5 w-3.5" />
             下载文件
           </a>
           {result && (
-            <span className="ml-auto text-[11px] text-slate-400">
+            <span className="ml-auto text-[11px] text-[#a3a3a3]">
               {result.content.length.toLocaleString()} 字符 · {result.format.toUpperCase()}
             </span>
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[#fafafa] p-6">
           {loading ? (
-            <div className="flex h-full items-center justify-center text-sm text-slate-400">
+            <div className="flex h-full items-center justify-center text-sm text-[#8f8f8f]">
               正在读取转写结果...
             </div>
           ) : error ? (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            <div className="flex items-center gap-2 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
               <CircleAlert className="h-4 w-4 shrink-0" />
               {error}
             </div>
           ) : result ? (
-            <pre className="whitespace-pre-wrap break-words rounded-2xl border border-sky-100 bg-sky-50/30 p-4 font-sans text-sm leading-7 text-slate-700">
+            <pre className="whitespace-pre-wrap break-words rounded-2xl border border-[#e5e5e5] bg-white p-5 font-sans text-[15px] leading-8 text-[#0d0d0d]">
               {result.content || "（结果为空）"}
             </pre>
           ) : null}

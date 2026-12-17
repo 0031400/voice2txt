@@ -3,7 +3,6 @@ import {
   Braces,
   Check,
   CircleAlert,
-  CirclePlus,
   FileAudio,
   FileText,
   FileVideo,
@@ -92,52 +91,58 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
   return (
     <div className="space-y-5">
       {/* 1. 选择文件 */}
-      <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm shadow-sky-900/5 sm:p-6">
+      <section className="rounded-3xl border border-[#e5e5e5] bg-white p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-600">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0d0d0d] text-[11px] font-semibold text-white">
             1
           </span>
-          <h2 className="text-sm font-semibold text-slate-700">选择文件</h2>
-          <span className="text-xs text-slate-400">（仅可从文件列表中选择已上传的文件）</span>
-          <span className="ml-auto text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-[#0d0d0d]">选择文件</h2>
+          <span className="text-xs text-[#8f8f8f]">仅可从文件列表中选择已上传的文件</span>
+          <span className="ml-auto text-xs text-[#8f8f8f]">
             已选 {selectedUploads.length}/{selectableUploads.length}
           </span>
         </div>
 
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-            <Upload className="h-3.5 w-3.5 text-sky-500" />
+          <span className="flex items-center gap-1.5 text-xs font-medium text-[#5d5d5d]">
+            <Upload className="h-3.5 w-3.5" />
             文件列表
           </span>
-          <div className="flex items-center gap-2 text-[11px]">
+          <div className="flex items-center gap-3 text-xs">
             {selectableUploads.length > 0 && (
               <>
                 <button
                   type="button"
                   onClick={() => setSelectedUploadIds(new Set(selectableUploads.map((u) => u.id)))}
-                  className="font-medium text-sky-600 hover:text-sky-700"
+                  className="font-medium text-[#0d0d0d] underline-offset-4 hover:underline"
                 >
                   全选
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedUploadIds(new Set())}
-                  className="text-slate-400 hover:text-slate-600"
+                  className="text-[#8f8f8f] hover:text-[#0d0d0d]"
                 >
                   清空
                 </button>
               </>
             )}
-            <Link to="/uploads" className="font-medium text-sky-600 hover:text-sky-700">
+            <Link
+              to="/uploads"
+              className="font-medium text-[#0d0d0d] underline-offset-4 hover:underline"
+            >
               去上传 / 管理文件
             </Link>
           </div>
         </div>
 
         {selectableUploads.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-10 text-center text-xs text-slate-400">
+          <div className="flex flex-col items-center justify-center gap-1.5 rounded-3xl border border-dashed border-[#e5e5e5] bg-[#fafafa] px-3 py-12 text-center text-xs text-[#8f8f8f]">
             <span>文件列表为空，请先上传音视频文件</span>
-            <Link to="/uploads" className="font-medium text-sky-600 hover:text-sky-700">
+            <Link
+              to="/uploads"
+              className="text-sm font-medium text-[#0d0d0d] underline underline-offset-4"
+            >
               前往上传任务列表
             </Link>
           </div>
@@ -151,22 +156,22 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
                   <button
                     type="button"
                     onClick={() => toggleUpload(up.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                    className={`flex w-full items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left transition ${
                       checked
-                        ? "border-sky-400 bg-sky-50"
-                        : "border-sky-100 bg-white hover:border-sky-200 hover:bg-sky-50/40"
+                        ? "border-[#0d0d0d] bg-[#f7f7f7]"
+                        : "border-[#e5e5e5] bg-white hover:bg-[#fafafa]"
                     }`}
                   >
                     <span
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition ${
                         checked
-                          ? "border-sky-500 bg-sky-500 text-white"
-                          : "border-slate-300 bg-white"
+                          ? "border-[#0d0d0d] bg-[#0d0d0d] text-white"
+                          : "border-[#cfcfcf] bg-white"
                       }`}
                     >
                       {checked && <Check className="h-3 w-3" />}
                     </span>
-                    <span className="shrink-0 text-sky-500">
+                    <span className="shrink-0 text-[#5d5d5d]">
                       {isVideo ? (
                         <FileVideo className="h-4 w-4" />
                       ) : (
@@ -176,23 +181,23 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <span
-                          className="block min-w-0 flex-1 truncate text-sm text-slate-700"
+                          className="block min-w-0 flex-1 truncate text-sm text-[#0d0d0d]"
                           title={up.filename}
                         >
                           {up.filename}
                         </span>
                         {isAdmin && (
                           <span
-                            className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                            className="shrink-0 rounded-full bg-[#f0f0f0] px-2 py-0.5 text-[10px] font-medium text-[#5d5d5d]"
                             title="文件所属用户"
                           >
                             归属 {up.owner || "未知"}
                           </span>
                         )}
                       </span>
-                      <span className="block text-[11px] text-slate-400">
+                      <span className="block text-[11px] text-[#8f8f8f]">
                         {up.status === "uploading" ? (
-                          <span className="text-amber-600">
+                          <span className="text-amber-700">
                             上传中 {up.progress_percent}% · 可先建任务，传完自动转写
                           </span>
                         ) : (
@@ -213,17 +218,17 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
       </section>
 
       {/* 2. 转写参数 */}
-      <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm shadow-sky-900/5 sm:p-6">
+      <section className="rounded-3xl border border-[#e5e5e5] bg-white p-5 sm:p-6">
         <div className="mb-4 flex items-center gap-2">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-600">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0d0d0d] text-[11px] font-semibold text-white">
             2
           </span>
-          <h2 className="text-sm font-semibold text-slate-700">转写参数</h2>
+          <h2 className="text-sm font-semibold text-[#0d0d0d]">转写参数</h2>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <span className="mb-2 block text-xs font-medium text-slate-600">输出格式</span>
+            <span className="mb-2 block text-xs font-medium text-[#5d5d5d]">输出格式</span>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(Object.keys(FORMAT_META) as TaskFormat[]).map((f) => {
                 const meta = FORMAT_META[f];
@@ -234,17 +239,17 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
                     key={f}
                     type="button"
                     onClick={() => setFormat(f)}
-                    className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    className={`rounded-2xl border px-3.5 py-3 text-left transition ${
                       active
-                        ? "border-sky-400 bg-sky-50 text-sky-700 ring-2 ring-sky-100"
-                        : "border-sky-100 bg-white text-slate-600 hover:border-sky-200"
+                        ? "border-[#0d0d0d] bg-[#f7f7f7] text-[#0d0d0d]"
+                        : "border-[#e5e5e5] bg-white text-[#5d5d5d] hover:bg-[#fafafa]"
                     }`}
                   >
                     <span className="flex items-center gap-1.5 text-sm font-medium">
                       <Icon className="h-4 w-4" />
                       {meta.label}
                     </span>
-                    <span className="mt-0.5 block text-[11px] text-slate-400">{meta.hint}</span>
+                    <span className="mt-0.5 block text-[11px] text-[#8f8f8f]">{meta.hint}</span>
                   </button>
                 );
               })}
@@ -252,8 +257,8 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
           </div>
 
           <label
-            className={`flex items-center gap-2.5 rounded-xl border border-sky-100 bg-sky-50/40 px-3.5 py-2.5 text-xs ${
-              format === "txt" ? "text-slate-600" : "text-slate-300"
+            className={`flex items-center gap-2.5 rounded-2xl border border-[#e5e5e5] bg-[#fafafa] px-3.5 py-2.5 text-xs ${
+              format === "txt" ? "text-[#5d5d5d]" : "text-[#c4c4c4]"
             }`}
           >
             <input
@@ -261,12 +266,12 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
               disabled={format !== "txt"}
               checked={timestamps && format === "txt"}
               onChange={(e) => setTimestamps(e.target.checked)}
-              className="h-3.5 w-3.5 accent-sky-500 disabled:opacity-40"
+              className="h-3.5 w-3.5 accent-[#0d0d0d] disabled:opacity-40"
             />
             TXT 输出附带每句时间戳
           </label>
 
-          <label className="flex items-center justify-between gap-2 rounded-xl border border-sky-100 bg-sky-50/40 px-3.5 py-2.5 text-xs text-slate-600">
+          <label className="flex items-center justify-between gap-2 rounded-2xl border border-[#e5e5e5] bg-[#fafafa] px-3.5 py-2.5 text-xs text-[#5d5d5d]">
             <span>批处理时长（秒）</span>
             <input
               type="number"
@@ -275,32 +280,32 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
               step={30}
               value={batchSizeS}
               onChange={(e) => setBatchSizeS(Number(e.target.value) || 180)}
-              className="w-24 rounded-lg border border-sky-200 bg-white px-2 py-1 text-center text-xs text-slate-700 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+              className="w-24 rounded-xl border border-[#e5e5e5] bg-white px-2 py-1.5 text-center text-xs text-[#0d0d0d] outline-none focus:border-[#0d0d0d] focus:ring-2 focus:ring-black/5"
             />
           </label>
 
           <div className="sm:col-span-2">
-            <span className="mb-1.5 block text-xs font-medium text-slate-600">
+            <span className="mb-1.5 block text-xs font-medium text-[#5d5d5d]">
               热词（可选，空格分隔）
             </span>
             <input
               value={hotword}
               onChange={(e) => setHotword(e.target.value)}
               placeholder="例如：Paraformer FunASR 专有名词"
-              className="w-full rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+              className="w-full rounded-2xl border border-[#e5e5e5] bg-white px-4 py-2.5 text-sm text-[#0d0d0d] outline-none placeholder:text-[#b4b4b4] transition focus:border-[#0d0d0d] focus:ring-2 focus:ring-black/5"
             />
           </div>
 
           {isAdmin && (
             <div className="sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-medium text-slate-600">
+              <span className="mb-1.5 block text-xs font-medium text-[#5d5d5d]">
                 服务端输出目录（管理员可选，留空默认 {health?.default_out_dir ?? "out"}）
               </span>
               <input
                 value={outputDir}
                 onChange={(e) => setOutputDir(e.target.value)}
                 placeholder={health?.default_out_dir ?? "默认 out 目录"}
-                className="w-full rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                className="w-full rounded-2xl border border-[#e5e5e5] bg-white px-4 py-2.5 text-sm text-[#0d0d0d] outline-none placeholder:text-[#b4b4b4] transition focus:border-[#0d0d0d] focus:ring-2 focus:ring-black/5"
               />
             </div>
           )}
@@ -308,24 +313,24 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
       </section>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600">
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          <Check className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="flex items-start gap-2 rounded-2xl border border-[#e5e5e5] bg-[#fafafa] px-4 py-3 text-sm text-[#0d0d0d]">
+          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
           <span>{notice}</span>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white px-5 py-4 shadow-sm shadow-sky-900/5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[#e5e5e5] bg-white px-5 py-4">
         <button
           type="button"
           onClick={() => setSelectedUploadIds(new Set())}
           disabled={totalSources === 0}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 px-3.5 py-2 text-xs font-medium text-slate-500 transition hover:bg-sky-50 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] px-4 py-2 text-xs font-medium text-[#5d5d5d] transition hover:bg-[#f7f7f7] hover:text-[#0d0d0d] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           重置选择
@@ -334,19 +339,10 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
           type="button"
           disabled={submitting || totalSources === 0}
           onClick={() => void handleSubmit()}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-blue-500 px-5 py-2.5 text-sm font-medium text-white shadow-md shadow-sky-500/25 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-full bg-[#0d0d0d] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#2f2f2f] disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {submitting ? (
-            <>
-              <CirclePlus className="h-4 w-4" />
-              正在创建...
-            </>
-          ) : (
-            <>
-              <Play className="h-4 w-4" />
-              创建转换任务{totalSources > 0 ? ` (${totalSources})` : ""}
-            </>
-          )}
+          <Play className="h-4 w-4" />
+          {submitting ? "正在创建..." : `创建转换任务${totalSources > 0 ? ` (${totalSources})` : ""}`}
         </button>
       </div>
     </div>

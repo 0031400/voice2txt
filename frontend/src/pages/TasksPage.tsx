@@ -39,7 +39,7 @@ export function TasksPage({
   }, [tasks]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="转换任务列表"
         description={
@@ -53,7 +53,7 @@ export function TasksPage({
           icon={<LoaderCircle className="h-3.5 w-3.5" />}
           label="进行中"
           value={stats.active}
-          tone="sky"
+          tone="amber"
         />
         <StatChip
           icon={<CircleCheck className="h-3.5 w-3.5" />}
@@ -85,24 +85,22 @@ interface StatChipProps {
   icon: ReactNode;
   label: string;
   value: number;
-  tone?: "slate" | "sky" | "emerald" | "rose";
+  tone?: "default" | "amber" | "emerald" | "rose";
 }
 
-const TONE_CLASS: Record<NonNullable<StatChipProps["tone"]>, string> = {
-  slate: "border-slate-200 bg-white text-slate-600",
-  sky: "border-sky-200 bg-sky-50 text-sky-700",
-  emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  rose: "border-rose-200 bg-rose-50 text-rose-700",
+const TONE_ICON: Record<NonNullable<StatChipProps["tone"]>, string> = {
+  default: "text-[#8f8f8f]",
+  amber: "text-amber-500",
+  emerald: "text-emerald-500",
+  rose: "text-rose-500",
 };
 
-function StatChip({ icon, label, value, tone = "slate" }: StatChipProps) {
+function StatChip({ icon, label, value, tone = "default" }: StatChipProps) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${TONE_CLASS[tone]}`}
-    >
-      {icon}
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-3 py-1 text-xs text-[#5d5d5d]">
+      <span className={TONE_ICON[tone]}>{icon}</span>
       {label}
-      <span className="tabular-nums font-semibold">{value}</span>
+      <span className="font-medium tabular-nums text-[#0d0d0d]">{value}</span>
     </span>
   );
 }
