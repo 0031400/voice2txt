@@ -1,5 +1,4 @@
 import type {
-  FsBrowseResponse,
   TaskFormat,
   TaskRecord,
   TaskResultResponse,
@@ -139,6 +138,17 @@ export function uploadFileContent(
   });
 }
 
+export function renameUpload(uploadId: string, filename: string): Promise<{ upload: UploadRecord }> {
+  return requestJson<{ upload: UploadRecord }>(
+    `/api/uploads/${encodeURIComponent(uploadId)}/rename`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename }),
+    },
+  );
+}
+
 export function deleteUpload(uploadId: string): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(`/api/uploads/${encodeURIComponent(uploadId)}`, {
     method: "DELETE",
@@ -147,13 +157,11 @@ export function deleteUpload(uploadId: string): Promise<{ ok: boolean }> {
 
 export interface CreateTasksPayload {
   upload_ids: string[];
-  local_paths: string[];
   output_dir: string;
   format: TaskFormat;
   timestamps: boolean;
   hotword: string;
   batch_size_s: number;
-  recursive: boolean;
 }
 
 export function createTasks(
@@ -185,11 +193,6 @@ export function deleteTask(taskId: string): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}`, {
     method: "DELETE",
   });
-}
-
-export function browseServerFs(path = ""): Promise<FsBrowseResponse> {
-  const query = path ? `?path=${encodeURIComponent(path)}` : "";
-  return requestJson<FsBrowseResponse>(`/api/fs/browse${query}`);
 }
 
 export function getTaskDownloadUrl(taskId: string): string {

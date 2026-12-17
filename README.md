@@ -16,33 +16,33 @@ voice2txt/
 │   ├── manager.py          # ServiceManager（上传库、任务队列、单 worker、JSON 持久化、超时清理）
 │   ├── ws.py               # WebSocket 连接管理与广播（线程安全）
 │   └── routes/
+│       ├── auth.py         # 登录 / 登出 / 当前用户
 │       ├── health.py       # GET  /api/health
-│       ├── uploads.py      # 上传初始化 / 二进制流式上传 / 列表 / 删除
-│       ├── tasks.py        # 任务创建、查询、结果、下载、重转、删除
-│       └── fs.py           # 服务端本机目录浏览（供前端选择路径）
+│       ├── uploads.py      # 上传初始化 / 二进制流式上传 / 列表 / 重命名 / 删除
+│       └── tasks.py        # 任务创建、查询、结果、下载、重转、删除
 ├── frontend/               # 前端（React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + React Router + Yarn）
 │   └── src/
-│       ├── App.tsx                  # 路由：/tasks、/new、/uploads（/ 重定向到 /tasks）
+│       ├── App.tsx                  # 登录态 + 路由：/tasks、/new、/uploads（/ 重定向到 /tasks）
 │       ├── types/api.ts
 │       ├── lib/format.ts
 │       ├── services/api.ts          # REST 封装 + XHR 流式上传（含客户端进度）
 │       ├── hooks/useVoice2TxtWs.ts  # WebSocket 实时快照/增量更新 + 自动重连
 │       ├── pages/
+│       │   ├── LoginPage.tsx        # 登录页
 │       │   ├── TasksPage.tsx        # 转换任务列表
 │       │   ├── NewTaskPage.tsx      # 新建任务
-│       │   └── UploadsPage.tsx      # 上传任务列表
+│       │   └── UploadsPage.tsx      # 上传任务列表（文件列表）
 │       └── components/
-│           ├── TopNav.tsx           # 浅蓝主题顶部导航（三个页面切换 + 连接/模型状态）
+│           ├── TopNav.tsx           # 浅蓝主题顶部导航（三个页面切换 + 用户/连接/模型状态）
 │           ├── PageHeader.tsx       # 页面标题与右侧统计
-│           ├── UploadPanel.tsx      # 拖拽/选择上传，实时进度
-│           ├── FsBrowserModal.tsx   # 服务端本机路径浏览器
-│           ├── CreateTaskPanel.tsx  # 勾选上传（含上传中）+ 本机路径 + 参数
+│           ├── UploadPanel.tsx      # 拖拽/选择上传、实时进度、重命名、删除
+│           ├── CreateTaskPanel.tsx  # 从文件列表勾选文件（含上传中）+ 转写参数
 │           ├── TaskList.tsx         # 任务队列与筛选
 │           ├── TaskCard.tsx         # 单个任务进度/结果/操作
 │           └── ResultDrawer.tsx     # 查看结果、复制、下载
-├── in/                     # 默认输入目录
+├── in/                     # 上传文件目录：in/<用户名>/<uuid>.<后缀>
 ├── out/                    # 默认输出目录
-└── tmp/                    # 上传临时文件、任务/上传历史 JSON（已 gitignore）
+└── tmp/                    # 任务/上传历史 JSON（已 gitignore）
 ```
 
 ## 快速开始
@@ -111,22 +111,23 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
   - 账号密码写在 `config.json` 的 `users` 中，前端需登录后使用
   - 登录成功后签发 **JWT（HS256）**，有效期 24 小时；签名密钥每次服务启动时随机生成（仅存内存），**服务重启后所有已签发 token 立即失效**，需要重新登录；登出会把该 token 的 `jti` 加入撤销名单
   - 其他接口通过 `Authorization: Bearer <token>` 携带；WebSocket 用 `/ws?token=<token>`；下载链接支持 `?token=<token>`
-  - `user`：只能看到并操作自己的上传任务与转换任务；不能使用服务端本机路径、服务端目录浏览和自定义输出目录，任务统一输出到默认 `out/` 目录
-  - `admin`：可以查看与控制所有用户的上传与任务（查看结果/下载/重新转写/删除），可使用服务端本机路径、目录浏览和自定义输出目录
+  - `user`：只能看到并操作自己的文件与转换任务；自定义输出目录仅管理员可用，任务统一输出到默认 `out/` 目录
+  - `admin`：可以查看与控制所有用户的文件与任务（查看结果/下载/重新转写/删除/重命名/删除文件），可自定义输出目录
   - WebSocket 事件按归属过滤：普通用户只会收到自己的上传/任务事件，管理员会收到全部事件
 - **模型常驻**：服务启动时加载一次模型，所有任务复用同一实例，不再重复耗加载时间。
 - **WebSocket 实时进展**（`/ws`）：
-  - 连接时下发 `snapshot`（当前用户、健康状态、可见的上传列表与任务列表）
-  - 上传进度 `upload_updated`、上传移除 `upload_removed`
+  - 连接时下发 `snapshot`（当前用户、健康状态、可见的文件列表与任务列表）
+  - 上传进度 `upload_updated`（含重命名）、上传移除 `upload_removed`
   - 任务进度 `task_updated`：排队 → 提取音频 → VAD 分段 → 逐段识别（百分比）→ 标点/时间轴 → 完成/失败，以及 `task_removed`
   - 健康状态 `health_updated`（队列数、运行数、上传中数量）
-- **上传板块**：
-  - 拖拽或点击选择多个音视频文件，浏览器通过 `POST /api/uploads/init` + `PUT /api/uploads/{id}/content` 流式上传
-  - 上传过程中即可在「创建转换任务」中勾选该文件，任务会进入 `waiting_upload` 状态并在上传完成后自动开始转写
+- **文件存储（上传）**：
+  - `in/` 按用户名划分子目录：用户上传的文件只会保存到 `in/<用户名>/` 下
+  - 物理文件名固定为 `<uuid>.<后缀>`（带连字符的标准 UUID，如 `in/user/4b25674a-22e1-4672-9c29-ae83319d55e4.mp4`）；原始文件名作为显示名称保存在记录中
+  - 文件列表支持**重命名**（仅修改显示名称，不改变磁盘上的 uuid 文件）与**删除**（同时删除磁盘文件），文件所有者与管理员均可操作
+  - 上传过程中即可在「新建任务」中勾选该文件，任务会进入 `waiting_upload` 状态并在上传完成后自动开始转写
   - 客户端断开或长时间无数据的上传会被自动标记为失败并清理
-- **服务端本机路径**：
-  - 直接填写服务端文件或目录路径（多行），或用内置目录浏览器选择，支持递归扫描文件夹
-- **转写参数**：输出格式 `txt / srt / json`、TXT 句级时间戳、热词、批处理时长、自定义输出目录
+- **新建任务**：只能从文件列表（已上传的文件，含正在上传的）中选择；不再支持任意服务端本机路径
+- **转写参数**：输出格式 `txt / srt / json`、TXT 句级时间戳、热词、批处理时长、管理员可自定义输出目录
 - **任务结果**：在线查看、复制全文、下载文件、按相同参数重新转写、删除记录
 - **持久化**：任务与上传记录保存在 `tmp/tasks.json`、`tmp/uploads.json`；服务重启时未完成任务会标记为中断
 
@@ -140,13 +141,14 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
 | POST | `/api/auth/logout` | 登出并撤销当前 token |
 | GET | `/api/auth/me` | 当前登录用户 `{username, role}` |
 | GET | `/api/health` | 服务与模型状态（普通用户仅统计自己的任务） |
-| POST | `/api/uploads/init` | 初始化上传 `{filename, size_bytes}`，返回 `upload.id` |
+| POST | `/api/uploads/init` | 初始化上传 `{filename, size_bytes}`，返回 `upload.id`，文件预分配为 `in/<用户名>/<uuid>.<后缀>` |
 | PUT | `/api/uploads/{id}/content` | 以 `application/octet-stream` 流式上传文件内容 |
-| GET / DELETE | `/api/uploads`、`/api/uploads/{id}` | 上传列表 / 删除上传文件（普通用户仅自己的） |
-| POST | `/api/tasks` | 创建任务 `{upload_ids, local_paths, output_dir, format, timestamps, hotword, batch_size_s, recursive}`（`local_paths`、`output_dir` 仅 admin） |
+| GET | `/api/uploads` | 文件列表（普通用户仅自己的，admin 为全部） |
+| POST | `/api/uploads/{id}/rename` | 重命名 `{filename}`（仅改显示名称；所有者/admin） |
+| DELETE | `/api/uploads/{id}` | 删除文件及磁盘上的 uuid 文件（所有者/admin） |
+| POST | `/api/tasks` | 创建任务 `{upload_ids, output_dir, format, timestamps, hotword, batch_size_s}`；只能选择文件列表中的文件，`output_dir` 仅 admin |
 | GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务（普通用户仅自己的） |
 | GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件（支持 `?token=`） |
 | POST | `/api/tasks/{id}/retranscribe` | 按新参数重新转写 |
 | DELETE | `/api/tasks/{id}` | 删除任务 |
-| GET | `/api/fs/browse?path=` | 浏览服务端目录（仅 admin） |
 | WS | `/ws` | 实时事件推送 |

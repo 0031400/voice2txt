@@ -5,8 +5,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from app.auth import Session, get_current_session, require_admin
-from app.schemas import CreateTasksRequest, LocalTaskRequest, RetranscribeRequest
+from app.auth import Session, get_current_session
+from app.schemas import CreateTasksRequest, RetranscribeRequest
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -24,27 +24,6 @@ def create_tasks(
 ):
     created = request.app.state.manager.create_tasks(
         req, session.username, is_admin=session.is_admin
-    )
-    return {"created": created, "count": len(created)}
-
-
-@router.post("/local")
-def create_local_tasks(
-    req: LocalTaskRequest,
-    request: Request,
-    session: Session = Depends(require_admin),
-):
-    unified = CreateTasksRequest(
-        local_paths=req.paths,
-        output_dir=req.output_dir,
-        format=req.format,
-        timestamps=req.timestamps,
-        hotword=req.hotword,
-        batch_size_s=req.batch_size_s,
-        recursive=req.recursive,
-    )
-    created = request.app.state.manager.create_tasks(
-        unified, session.username, is_admin=True
     )
     return {"created": created, "count": len(created)}
 

@@ -5,22 +5,17 @@ import {
   CircleAlert,
   CirclePlus,
   FileAudio,
-  FileVideo,
   FileText,
-  FolderOpen,
+  FileVideo,
   Play,
-  Plus,
   RotateCcw,
-  Server,
   Subtitles,
   Upload,
-  X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createTasks } from "../services/api";
 import type { HealthInfo, TaskFormat, UploadRecord } from "../types/api";
 import { formatBytes, formatDuration } from "../lib/format";
-import { FsBrowserModal } from "./FsBrowserModal";
 
 interface CreateTaskPanelProps {
   uploads: UploadRecord[];
@@ -38,39 +33,21 @@ const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
 export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelProps) {
   const [selectedUploadIds, setSelectedUploadIds] = useState<Set<string>>(new Set());
-  const [localPaths, setLocalPaths] = useState<string[]>([]);
-  const [pathInput, setPathInput] = useState("");
-  const [recursive, setRecursive] = useState(false);
   const [format, setFormat] = useState<TaskFormat>("txt");
   const [timestamps, setTimestamps] = useState(false);
   const [hotword, setHotword] = useState("");
   const [batchSizeS, setBatchSizeS] = useState(180);
   const [outputDir, setOutputDir] = useState("");
-  const [browserMode, setBrowserMode] = useState<"files" | "dir" | null>(null);
-  const [browserInitialPath, setBrowserInitialPath] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const selectableUploads = useMemo(
-    () => uploads.filter((u) => u.status !== "failed"),
-    [uploads],
-  );
+  const selectableUploads = useMemo(() => uploads.filter((u) => u.status !== "failed"), [uploads]);
   const selectedUploads = useMemo(
     () => selectableUploads.filter((u) => selectedUploadIds.has(u.id)),
     [selectableUploads, selectedUploadIds],
   );
-
-  const extraPaths = useMemo(
-    () =>
-      pathInput
-        .split(/\r?\n/)
-        .map((s) => s.trim().replace(/^["']|["']$/g, ""))
-        .filter(Boolean),
-    [pathInput],
-  );
-
-  const totalSources = selectedUploads.length + localPaths.length + extraPaths.length;
+  const totalSources = selectedUploads.length;
 
   function toggleUpload(id: string) {
     setSelectedUploadIds((prev) => {
@@ -81,37 +58,22 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
     });
   }
 
-  function addLocalPath(raw: string) {
-    const cleaned = raw.trim().replace(/^["']|["']$/g, "");
-    if (!cleaned) return;
-    setLocalPaths((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
-  }
-
-  function handleAddPathInput() {
-    if (!pathInput.trim()) return;
-    for (const p of extraPaths) addLocalPath(p);
-    setPathInput("");
-  }
-
   async function handleSubmit() {
     setError(null);
     setNotice(null);
     if (totalSources === 0) {
-      setError("请至少勾选一个上传文件，或填写一个服务端本机路径");
+      setError("请至少从文件列表中选择一个文件");
       return;
     }
     setSubmitting(true);
     try {
-      const uploadIds = selectedUploads.map((u) => u.id);
       const res = await createTasks({
-        upload_ids: uploadIds,
-        local_paths: isAdmin ? [...localPaths, ...extraPaths] : [],
+        upload_ids: selectedUploads.map((u) => u.id),
         output_dir: isAdmin ? outputDir.trim() : "",
         format,
         timestamps: format === "txt" ? timestamps : false,
         hotword: hotword.trim(),
         batch_size_s: batchSizeS,
-        recursive: isAdmin ? recursive : false,
       });
       const waiting = res.created.filter((t) => t.status === "waiting_upload").length;
       setNotice(
@@ -120,8 +82,6 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
           : `已创建 ${res.count} 个任务，可在「转换任务列表」查看实时进展`,
       );
       setSelectedUploadIds(new Set());
-      setLocalPaths([]);
-      setPathInput("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建任务失败");
     } finally {
@@ -131,194 +91,125 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
 
   return (
     <div className="space-y-5">
-      {/* 1. 输入来源 */}
+      {/* 1. 选择文件 */}
       <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm shadow-sky-900/5 sm:p-6">
-        <div className="mb-4 flex items-center gap-2">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-100 text-xs font-semibold text-sky-600">
             1
           </span>
-          <h2 className="text-sm font-semibold text-slate-700">选择输入来源</h2>
+          <h2 className="text-sm font-semibold text-slate-700">选择文件</h2>
+          <span className="text-xs text-slate-400">（仅可从文件列表中选择已上传的文件）</span>
           <span className="ml-auto text-xs text-slate-400">
-            已选 {totalSources} 个来源（上传 {selectedUploads.length} · 本机路径{" "}
-            {localPaths.length + extraPaths.length}）
+            已选 {selectedUploads.length}/{selectableUploads.length}
           </span>
         </div>
 
-        <div className={`grid grid-cols-1 gap-6 ${isAdmin ? "md:grid-cols-2" : ""}`}>
-          {/* 上传文件 */}
-          <div className="min-w-0">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <Upload className="h-3.5 w-3.5 text-sky-500" />
-                上传文件（{selectedUploads.length}/{selectableUploads.length}）
-              </span>
-              <div className="flex items-center gap-2 text-[11px]">
-                {selectableUploads.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedUploadIds(new Set(selectableUploads.map((u) => u.id)))
-                      }
-                      className="font-medium text-sky-600 hover:text-sky-700"
-                    >
-                      全选
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedUploadIds(new Set())}
-                      className="text-slate-400 hover:text-slate-600"
-                    >
-                      清空
-                    </button>
-                  </>
-                )}
-                <Link to="/uploads" className="font-medium text-sky-600 hover:text-sky-700">
-                  去上传
-                </Link>
-              </div>
-            </div>
-
-            {selectableUploads.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-8 text-center text-xs text-slate-400">
-                <span>还没有可用的上传文件</span>
-                <Link to="/uploads" className="font-medium text-sky-600 hover:text-sky-700">
-                  前往上传任务列表
-                </Link>
-              </div>
-            ) : (
-              <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
-                {selectableUploads.map((up) => {
-                  const checked = selectedUploadIds.has(up.id);
-                  const isVideo = VIDEO_EXT.test(up.filename);
-                  return (
-                    <li key={up.id}>
-                      <button
-                        type="button"
-                        onClick={() => toggleUpload(up.id)}
-                        className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                          checked
-                            ? "border-sky-400 bg-sky-50"
-                            : "border-sky-100 bg-white hover:border-sky-200 hover:bg-sky-50/40"
-                        }`}
-                      >
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
-                            checked
-                              ? "border-sky-500 bg-sky-500 text-white"
-                              : "border-slate-300 bg-white"
-                          }`}
-                        >
-                          {checked && <Check className="h-3 w-3" />}
-                        </span>
-                        <span className="shrink-0 text-sky-500">
-                          {isVideo ? (
-                            <FileVideo className="h-4 w-4" />
-                          ) : (
-                            <FileAudio className="h-4 w-4" />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span
-                            className="block truncate text-sm text-slate-700"
-                            title={up.filename}
-                          >
-                            {up.filename}
-                          </span>
-                          <span className="block text-[11px] text-slate-400">
-                            {up.status === "uploading" ? (
-                              <span className="text-amber-600">
-                                上传中 {up.progress_percent}% · 可先建任务，传完自动转写
-                              </span>
-                            ) : (
-                              <>
-                                {formatBytes(up.file_size_bytes)}
-                                {up.audio_duration_seconds != null &&
-                                  ` · 时长 ${formatDuration(up.audio_duration_seconds)}`}
-                              </>
-                            )}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+            <Upload className="h-3.5 w-3.5 text-sky-500" />
+            文件列表
+          </span>
+          <div className="flex items-center gap-2 text-[11px]">
+            {selectableUploads.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUploadIds(new Set(selectableUploads.map((u) => u.id)))}
+                  className="font-medium text-sky-600 hover:text-sky-700"
+                >
+                  全选
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUploadIds(new Set())}
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  清空
+                </button>
+              </>
             )}
+            <Link to="/uploads" className="font-medium text-sky-600 hover:text-sky-700">
+              去上传 / 管理文件
+            </Link>
           </div>
-
-          {/* 服务端本机路径（仅管理员） */}
-          {isAdmin && (
-          <div className="min-w-0 md:border-l md:border-sky-100 md:pl-6">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <Server className="h-3.5 w-3.5 text-sky-500" />
-                服务端本机路径（文件或文件夹）
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setBrowserInitialPath(pathInput.trim() || "");
-                  setBrowserMode("files");
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-700 transition hover:bg-sky-100"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                浏览服务端
-              </button>
-            </div>
-
-            {localPaths.length > 0 && (
-              <ul className="mb-2 flex flex-col gap-1.5">
-                {localPaths.map((p) => (
-                  <li
-                    key={p}
-                    className="flex items-center gap-1.5 rounded-lg border border-sky-100 bg-sky-50/60 px-2.5 py-1.5 text-xs text-sky-800"
-                  >
-                    <span className="min-w-0 flex-1 truncate" title={p}>
-                      {p}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setLocalPaths((prev) => prev.filter((x) => x !== p))}
-                      className="shrink-0 rounded p-0.5 text-sky-400 transition hover:bg-sky-100 hover:text-sky-700"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="flex gap-2">
-              <textarea
-                value={pathInput}
-                onChange={(e) => setPathInput(e.target.value)}
-                rows={3}
-                placeholder={"D:\\file\\download\\example.mp4\n或目录路径，每行一个"}
-                className="min-h-[78px] min-w-0 flex-1 resize-y rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
-              />
-              <button
-                type="button"
-                onClick={handleAddPathInput}
-                className="inline-flex shrink-0 items-center gap-1 self-start rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                添加
-              </button>
-            </div>
-            <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-slate-500">
-              <input
-                type="checkbox"
-                checked={recursive}
-                onChange={(e) => setRecursive(e.target.checked)}
-                className="h-3.5 w-3.5 accent-sky-500"
-              />
-              路径为文件夹时递归扫描子目录中的音视频文件
-            </label>
-          </div>
-          )}
         </div>
+
+        {selectableUploads.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-sky-200 bg-sky-50/40 px-3 py-10 text-center text-xs text-slate-400">
+            <span>文件列表为空，请先上传音视频文件</span>
+            <Link to="/uploads" className="font-medium text-sky-600 hover:text-sky-700">
+              前往上传任务列表
+            </Link>
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {selectableUploads.map((up) => {
+              const checked = selectedUploadIds.has(up.id);
+              const isVideo = VIDEO_EXT.test(up.filename);
+              return (
+                <li key={up.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggleUpload(up.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                      checked
+                        ? "border-sky-400 bg-sky-50"
+                        : "border-sky-100 bg-white hover:border-sky-200 hover:bg-sky-50/40"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                        checked
+                          ? "border-sky-500 bg-sky-500 text-white"
+                          : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {checked && <Check className="h-3 w-3" />}
+                    </span>
+                    <span className="shrink-0 text-sky-500">
+                      {isVideo ? (
+                        <FileVideo className="h-4 w-4" />
+                      ) : (
+                        <FileAudio className="h-4 w-4" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span
+                          className="block min-w-0 flex-1 truncate text-sm text-slate-700"
+                          title={up.filename}
+                        >
+                          {up.filename}
+                        </span>
+                        {isAdmin && (
+                          <span
+                            className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                            title="文件所属用户"
+                          >
+                            归属 {up.owner || "未知"}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block text-[11px] text-slate-400">
+                        {up.status === "uploading" ? (
+                          <span className="text-amber-600">
+                            上传中 {up.progress_percent}% · 可先建任务，传完自动转写
+                          </span>
+                        ) : (
+                          <>
+                            {formatBytes(up.file_size_bytes)}
+                            {up.audio_duration_seconds != null &&
+                              ` · 时长 ${formatDuration(up.audio_duration_seconds)}`}
+                          </>
+                        )}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       {/* 2. 转写参数 */}
@@ -400,35 +291,17 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
             />
           </div>
 
-          {isAdmin ? (
+          {isAdmin && (
             <div className="sm:col-span-2">
               <span className="mb-1.5 block text-xs font-medium text-slate-600">
-                服务端输出目录（留空默认 {health?.default_out_dir ?? "out"}）
+                服务端输出目录（管理员可选，留空默认 {health?.default_out_dir ?? "out"}）
               </span>
-              <div className="flex gap-2">
-                <input
-                  value={outputDir}
-                  onChange={(e) => setOutputDir(e.target.value)}
-                  placeholder={health?.default_out_dir ?? "默认 out 目录"}
-                  className="min-w-0 flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBrowserInitialPath(outputDir.trim() || "");
-                    setBrowserMode("dir");
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
-                >
-                  <FolderOpen className="h-4 w-4" />
-                  浏览
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="sm:col-span-2 rounded-xl border border-sky-100 bg-sky-50/40 px-3.5 py-2.5 text-xs text-slate-500">
-              输出目录：服务端默认 <code className="rounded bg-white px-1 py-0.5 text-sky-600">out</code>{" "}
-              目录（普通账号仅支持上传文件创建任务）
+              <input
+                value={outputDir}
+                onChange={(e) => setOutputDir(e.target.value)}
+                placeholder={health?.default_out_dir ?? "默认 out 目录"}
+                className="w-full rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-slate-700 outline-none placeholder:text-slate-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+              />
             </div>
           )}
         </div>
@@ -450,11 +323,7 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white px-5 py-4 shadow-sm shadow-sky-900/5">
         <button
           type="button"
-          onClick={() => {
-            setSelectedUploadIds(new Set());
-            setLocalPaths([]);
-            setPathInput("");
-          }}
+          onClick={() => setSelectedUploadIds(new Set())}
           disabled={totalSources === 0}
           className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 px-3.5 py-2 text-xs font-medium text-slate-500 transition hover:bg-sky-50 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -480,17 +349,6 @@ export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelPro
           )}
         </button>
       </div>
-
-      <FsBrowserModal
-        open={browserMode !== null}
-        mode={browserMode ?? "files"}
-        initialPath={browserInitialPath}
-        onClose={() => setBrowserMode(null)}
-        onPickFiles={(paths) => {
-          setLocalPaths((prev) => Array.from(new Set([...prev, ...paths])));
-        }}
-        onPickDir={(path) => setOutputDir(path)}
-      />
     </div>
   );
 }

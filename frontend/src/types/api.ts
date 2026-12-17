@@ -85,26 +85,6 @@ export interface TaskResultResponse {
   content: string;
 }
 
-export interface FsShortcut {
-  label: string;
-  path: string;
-}
-
-export interface FsEntry {
-  name: string;
-  path: string;
-  is_dir: boolean;
-  is_media: boolean;
-  size_bytes: number | null;
-}
-
-export interface FsBrowseResponse {
-  current_path: string;
-  parent_path: string;
-  shortcuts: FsShortcut[];
-  entries: FsEntry[];
-}
-
 export type WsEvent =
   | {
       type: "snapshot";

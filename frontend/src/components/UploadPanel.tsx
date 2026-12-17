@@ -1,14 +1,17 @@
 import { useRef, useState } from "react";
 import {
+  Check,
   CircleAlert,
   CirclePlus,
   FileAudio,
   FileVideo,
+  Pencil,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { deleteUpload, initUpload, uploadFileContent } from "../services/api";
+import { deleteUpload, initUpload, renameUpload, uploadFileContent } from "../services/api";
 import type { UploadRecord } from "../types/api";
 import { UPLOAD_STATUS_META, formatBytes, formatDuration } from "../lib/format";
 
@@ -19,6 +22,11 @@ interface UploadPanelProps {
 
 const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
+function storedFileName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
 export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -26,6 +34,9 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
     Record<string, { loaded: number; total: number }>
   >({});
   const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   async function startUploads(fileList: FileList | File[] | null) {
     if (!fileList) return;
@@ -64,10 +75,42 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
   }
 
   async function handleDelete(upload: UploadRecord) {
+    setError(null);
+    setBusyId(upload.id);
     try {
       await deleteUpload(upload.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "删除失败");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function startRename(upload: UploadRecord) {
+    setError(null);
+    setEditingId(upload.id);
+    setEditName(upload.filename);
+  }
+
+  async function confirmRename(upload: UploadRecord) {
+    const name = editName.trim();
+    if (!name) {
+      setError("文件名不能为空");
+      return;
+    }
+    if (name === upload.filename) {
+      setEditingId(null);
+      return;
+    }
+    setError(null);
+    setBusyId(upload.id);
+    try {
+      await renameUpload(upload.id, name);
+      setEditingId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "重命名失败");
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -98,7 +141,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
           拖拽音视频文件到此处，或 <span className="text-sky-600">点击选择文件</span>
         </div>
         <div className="text-xs text-slate-400">
-          支持 m4a / mp3 / wav / mp4 / mkv / mov 等格式，可一次选择多个文件
+          文件将保存到服务端 <code className="rounded bg-white px-1 py-0.5 text-sky-600">in/&lt;用户名&gt;/&lt;uuid&gt;.&lt;后缀&gt;</code>，可一次选择多个文件
         </div>
         <input
           ref={inputRef}
@@ -122,7 +165,7 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
       <div className="mt-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-700">
-            上传记录
+            文件列表
             <span className="ml-1.5 text-xs font-normal text-slate-400">({uploads.length})</span>
           </h2>
           <Link
@@ -153,6 +196,8 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                 up.status === "uploading" && local ? local.loaded : up.uploaded_bytes;
               const totalBytes = up.file_size_bytes || (local ? local.total : 0);
               const isVideo = VIDEO_EXT.test(up.filename);
+              const isEditing = editingId === up.id;
+              const busy = busyId === up.id;
 
               return (
                 <li
@@ -164,46 +209,99 @@ export function UploadPanel({ uploads, showOwner = false }: UploadPanelProps) {
                       {isVideo ? <FileVideo className="h-4 w-4" /> : <FileAudio className="h-4 w-4" />}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className="truncate text-sm font-medium text-slate-700"
-                          title={up.filename}
-                        >
-                          {up.filename}
-                        </span>
-                        {showOwner && (
-                          <span
-                            className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
-                            title="上传所属用户"
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            value={editName}
+                            autoFocus
+                            disabled={busy}
+                            onChange={(e) => setEditName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void confirmRename(up);
+                              if (e.key === "Escape") setEditingId(null);
+                            }}
+                            className="min-w-0 flex-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1 text-sm text-slate-700 outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void confirmRename(up)}
+                            title="保存名称"
+                            className="rounded-lg p-1.5 text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40"
                           >
-                            归属 {up.owner || "未知"}
+                            <Check className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setEditingId(null)}
+                            title="取消"
+                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-sky-50 hover:text-slate-600 disabled:opacity-40"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="truncate text-sm font-medium text-slate-700"
+                            title={up.filename}
+                          >
+                            {up.filename}
                           </span>
-                        )}
-                        <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
-                        >
-                          {up.status === "uploading" ? `${meta.label} ${pct}%` : meta.label}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-400">
+                          {showOwner && (
+                            <span
+                              className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600"
+                              title="文件所属用户"
+                            >
+                              归属 {up.owner || "未知"}
+                            </span>
+                          )}
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
+                          >
+                            {up.status === "uploading" ? `${meta.label} ${pct}%` : meta.label}
+                          </span>
+                        </div>
+                      )}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400">
                         <span>
                           {formatBytes(bytes)} / {formatBytes(totalBytes)}
                         </span>
                         {up.audio_duration_seconds != null && (
                           <span>时长 {formatDuration(up.audio_duration_seconds)}</span>
                         )}
+                        <span
+                          className="font-mono text-[10px] text-slate-400"
+                          title={`存储路径: ${up.stored_path}`}
+                        >
+                          存储文件 {storedFileName(up.stored_path)}
+                        </span>
                         {up.error && <span className="text-rose-500">{up.error}</span>}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={up.status === "uploading"}
-                      onClick={() => void handleDelete(up)}
-                      title={up.status === "uploading" ? "上传中无法删除" : "删除上传文件"}
-                      className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {!isEditing && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          disabled={busy || up.status === "uploading"}
+                          onClick={() => startRename(up)}
+                          title={up.status === "uploading" ? "上传中无法重命名" : "重命名"}
+                          className="rounded-lg p-2 text-slate-400 transition hover:bg-sky-50 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || up.status === "uploading"}
+                          onClick={() => void handleDelete(up)}
+                          title={up.status === "uploading" ? "上传中无法删除" : "删除文件"}
+                          className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {up.status === "uploading" && (

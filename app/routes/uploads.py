@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
 from app.auth import Session, get_current_session
-from app.schemas import InitUploadRequest
+from app.schemas import InitUploadRequest, RenameUploadRequest
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
 
@@ -90,6 +90,17 @@ async def upload_multipart(
             manager.mark_upload_failed(rec.id, str(exc))
             raise HTTPException(status_code=400, detail=f"上传失败: {exc}") from exc
     return {"uploads": created, "count": len(created)}
+
+
+@router.post("/{upload_id}/rename")
+def rename_upload(
+    upload_id: str,
+    req: RenameUploadRequest,
+    request: Request,
+    session: Session = Depends(get_current_session),
+):
+    rec = request.app.state.manager.rename_upload(upload_id, req.filename, session.scope_owner)
+    return {"upload": rec.to_public()}
 
 
 @router.delete("/{upload_id}")

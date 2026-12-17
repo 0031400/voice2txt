@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import threading
 import time
 import uuid
@@ -15,7 +16,6 @@ from app.config import (
     BASE_DIR,
     DEFAULT_IN_DIR,
     DEFAULT_OUT_DIR,
-    MEDIA_EXTENSIONS,
     TASKS_DB_PATH,
     TMP_DIR,
     UPLOAD_DIR,
@@ -33,10 +33,22 @@ from app.schemas import (
 )
 from app.ws import ConnectionManager
 
+_SAFE_EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+
 
 def _owned(rec_owner: str, scope: str | None) -> bool:
     """scope=None means unrestricted (admin); otherwise only records of that user are visible."""
     return scope is None or rec_owner == scope
+
+
+def _safe_ext(filename: str) -> str:
+    ext = Path(filename).suffix.lower()
+    return ext if _SAFE_EXT_RE.match(ext) else ""
+
+
+def user_inbox_dir(username: str) -> Path:
+    """Per-user upload directory: in/<username>/."""
+    return DEFAULT_IN_DIR / username
 
 
 class ServiceManager:
@@ -237,8 +249,11 @@ class ServiceManager:
     def init_upload(self, filename: str, size_bytes: int, owner: str) -> UploadRecord:
         upload_id = uuid.uuid4().hex[:12]
         safe_name = sanitize_filename(filename)
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        stored_path = UPLOAD_DIR / f"{upload_id}_{safe_name}"
+        ext = _safe_ext(safe_name)
+        inbox = user_inbox_dir(owner)
+        inbox.mkdir(parents=True, exist_ok=True)
+        # Physical file is always named <uuid>.<ext> (standard dashed UUID, e.g. 3d0d33a6-319b-40f0-91a0-a0bf4bda278b.mp4).
+        stored_path = inbox / f"{uuid.uuid4()}{ext}"
         rec = UploadRecord(
             id=upload_id,
             filename=safe_name,
@@ -258,6 +273,33 @@ class ServiceManager:
             self._save_uploads_locked()
         self.ws.send_upload(rec.to_public())
         self._broadcast_health()
+        return rec
+
+    def rename_upload(
+        self,
+        upload_id: str,
+        new_filename: str,
+        scope: str | None = None,
+    ) -> UploadRecord:
+        raw = new_filename.strip()
+        if not raw:
+            raise HTTPException(status_code=400, detail="文件名不能为空")
+        cleaned = sanitize_filename(raw)
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            if not rec or not _owned(rec.owner, scope):
+                raise HTTPException(status_code=404, detail="上传文件不存在")
+            if rec.status == "uploading":
+                raise HTTPException(status_code=409, detail="文件正在上传中，无法重命名")
+            old_ext = Path(rec.filename).suffix
+            if old_ext and not Path(cleaned).suffix:
+                cleaned = f"{cleaned}{old_ext}"
+            if len(cleaned) > 180:
+                raise HTTPException(status_code=400, detail="文件名过长（最多 180 字符）")
+            rec.filename = cleaned
+            self._save_uploads_locked()
+            pub = rec.to_public()
+        self.ws.send_upload(pub)
         return rec
 
     def update_upload_progress(self, upload_id: str, uploaded_bytes: int) -> None:
@@ -381,7 +423,7 @@ class ServiceManager:
 
         stored = Path(rec.stored_path)
         try:
-            if stored.is_file() and UPLOAD_DIR in stored.parents:
+            if stored.is_file() and (DEFAULT_IN_DIR in stored.parents or UPLOAD_DIR in stored.parents):
                 stored.unlink(missing_ok=True)
         except Exception:
             pass
@@ -446,14 +488,8 @@ class ServiceManager:
         *,
         is_admin: bool = False,
     ) -> list[dict[str, Any]]:
-        if not req.upload_ids and not req.local_paths:
-            raise HTTPException(status_code=400, detail="请至少选择一个上传文件或填写服务端本机路径")
-
-        if req.local_paths and not is_admin:
-            raise HTTPException(
-                status_code=403,
-                detail="普通账号不支持使用服务端本机路径，请上传文件后创建任务",
-            )
+        if not req.upload_ids:
+            raise HTTPException(status_code=400, detail="请至少从文件列表中选择一个文件")
 
         out_dir_str = clean_user_path(req.output_dir)
         if out_dir_str and not is_admin:
@@ -463,16 +499,16 @@ class ServiceManager:
 
         created: list[dict[str, Any]] = []
 
-        # 1. From upload library (ready or still uploading)
+        # Only files from the uploaded file list can be used to create tasks.
         for uid in req.upload_ids:
             with self.lock:
                 up = self.uploads.get(uid)
             if not up or (not is_admin and up.owner != username):
-                raise HTTPException(status_code=404, detail=f"上传文件不存在: {uid}")
+                raise HTTPException(status_code=404, detail=f"文件列表中不存在该文件: {uid}")
             if up.status == "failed":
                 raise HTTPException(status_code=400, detail=f"文件上传失败，无法创建任务: {up.filename}")
             if up.status == "ready" and not Path(up.stored_path).is_file():
-                raise HTTPException(status_code=400, detail=f"上传文件已丢失: {up.filename}")
+                raise HTTPException(status_code=400, detail=f"文件已丢失: {up.filename}")
 
             task_id = uuid.uuid4().hex[:12]
             out_path = unique_output_path(out_dir, Path(up.filename).stem, req.format)
@@ -500,51 +536,6 @@ class ServiceManager:
             )
             # Insert atomically and re-check under lock in case upload finished during setup
             created.append(self._enqueue_upload_task(rec, uid))
-
-        # 2. From server local paths (admin only)
-        resolved_files: list[Path] = []
-        for raw in req.local_paths:
-            cleaned = clean_user_path(raw)
-            if not cleaned:
-                continue
-            target = Path(cleaned).expanduser().resolve()
-            if not target.exists():
-                raise HTTPException(status_code=400, detail=f"服务端路径不存在: {cleaned}")
-            if target.is_dir():
-                iterator = target.rglob("*") if req.recursive else target.iterdir()
-                matched = sorted(
-                    p for p in iterator if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS
-                )
-                if not matched:
-                    raise HTTPException(status_code=400, detail=f"文件夹内未找到音视频文件: {target}")
-                resolved_files.extend(matched)
-            elif target.is_file():
-                resolved_files.append(target)
-            else:
-                raise HTTPException(status_code=400, detail=f"不支持的路径类型: {target}")
-
-        for file_path in resolved_files:
-            task_id = uuid.uuid4().hex[:12]
-            out_path = unique_output_path(out_dir, file_path.stem, req.format)
-            rec = TaskRecord(
-                id=task_id,
-                source_type="local_path",
-                source_label=str(file_path),
-                input_path=str(file_path),
-                output_path=str(out_path),
-                format=req.format,
-                timestamps=req.timestamps,
-                hotword=req.hotword.strip(),
-                batch_size_s=req.batch_size_s,
-                status="queued",
-                progress_percent=0,
-                stage_message="排队等待转写...",
-                created_at=now_iso(),
-                file_size_bytes=file_path.stat().st_size,
-                audio_duration_seconds=probe_media_duration(file_path),
-                owner=username,
-            )
-            created.append(self._enqueue_task(rec, push_to_worker=True))
 
         return created
 

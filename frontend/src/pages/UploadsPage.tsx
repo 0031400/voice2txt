@@ -18,8 +18,8 @@ export function UploadsPage({ uploads, isAdmin }: UploadsPageProps) {
         title="上传任务列表"
         description={
           isAdmin
-            ? "上传音视频文件到服务端；管理员可查看所有用户的上传任务，上传进度通过 WebSocket 实时同步"
-            : "上传音视频文件到服务端；上传进度通过 WebSocket 实时同步，正在上传的文件也可以直接创建转换任务"
+            ? "文件按用户保存到 in/<用户名>/<uuid>.<后缀>；管理员可查看、重命名、删除所有用户的文件"
+            : "文件保存到 in/<用户名>/<uuid>.<后缀>；可重命名、删除，上传中的文件也可以直接创建转换任务"
         }
       >
         <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-700">

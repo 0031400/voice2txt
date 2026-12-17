@@ -111,6 +111,10 @@ def _parse_users(raw: Any) -> list[UserConfig]:
         if not isinstance(username, str) or not username.strip():
             raise ValueError(f"users[{idx}].username 必须是非空字符串")
         username = username.strip()
+        if len(username) > 32 or username in {".", ".."} or any(c in username for c in '/\\:*?"<>|') or any(c.isspace() for c in username):
+            raise ValueError(
+                f"users[{idx}].username 含非法字符或过长（不能含空格及 / \\ : * ? \" < > |，最长 32 字符）"
+            )
         if username in seen:
             raise ValueError(f"users 中用户名重复: {username}")
         if not isinstance(password, str) or password == "":

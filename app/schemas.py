@@ -83,25 +83,17 @@ class InitUploadRequest(BaseModel):
     size_bytes: int = Field(default=0, ge=0)
 
 
+class RenameUploadRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+
+
 class CreateTasksRequest(BaseModel):
     upload_ids: list[str] = Field(default_factory=list)
-    local_paths: list[str] = Field(default_factory=list)
     output_dir: str = ""
     format: TaskFormat = "txt"
     timestamps: bool = False
     hotword: str = ""
     batch_size_s: int = Field(default=180, ge=30, le=600)
-    recursive: bool = False
-
-
-class LocalTaskRequest(BaseModel):
-    paths: list[str] = Field(..., min_length=1)
-    output_dir: str = ""
-    format: TaskFormat = "txt"
-    timestamps: bool = False
-    hotword: str = ""
-    batch_size_s: int = Field(default=180, ge=30, le=600)
-    recursive: bool = False
 
 
 class RetranscribeRequest(BaseModel):
