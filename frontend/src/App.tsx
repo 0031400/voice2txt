@@ -124,6 +124,7 @@ export default function App() {
               element={
                 <TasksPage
                   tasks={tasks}
+                  health={health}
                   isAdmin={isAdmin}
                   activeTaskId={health?.active_task_id ?? null}
                   resultTaskId={resultTaskId}
@@ -132,7 +133,10 @@ export default function App() {
                 />
               }
             />
-            <Route path="/new" element={<NewTaskPage uploads={uploads} isAdmin={isAdmin} />} />
+            <Route
+              path="/new"
+              element={<NewTaskPage uploads={uploads} health={health} isAdmin={isAdmin} />}
+            />
             <Route path="/uploads" element={<UploadsPage uploads={uploads} isAdmin={isAdmin} />} />
             <Route path="*" element={<Navigate to="/tasks" replace />} />
           </Routes>

@@ -68,6 +68,8 @@ class ServiceManager:
         self.engine_cfg = engine_cfg
         self.ws = ws_manager
         self.engine: ParaformerEngine | None = None
+        self.model_status: str = "loading"  # "loading" | "ready" | "error"
+        self.model_error: str | None = None
         self.lock = threading.RLock()
 
         self.uploads: dict[str, UploadRecord] = {}
@@ -90,6 +92,7 @@ class ServiceManager:
         self._worker: threading.Thread | None = None
         self._reaper: threading.Thread | None = None
         self._download_worker: threading.Thread | None = None
+        self._loader: threading.Thread | None = None
 
         DEFAULT_IN_DIR.mkdir(parents=True, exist_ok=True)
         DEFAULT_OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -97,25 +100,7 @@ class ServiceManager:
         self._load_history()
 
     def start(self) -> None:
-        print(
-            f"[voice2txt-server] 正在启动并加载 Paraformer-zh 模型 "
-            f"(device={self.engine_cfg['device']})...",
-            flush=True,
-        )
-        self.engine = ParaformerEngine(
-            device=self.engine_cfg["device"],
-            use_vad=True,
-            use_punc=True,
-            check_remote=self.engine_cfg["check_remote"],
-            offline=self.engine_cfg["offline"],
-        )
-        print(
-            f"[voice2txt-server] 模型加载完成，耗时 {self.engine.load_seconds:.2f}s "
-            f"(device={self.engine.device}, ncpu={self.engine.ncpu})。",
-            flush=True,
-        )
-        self._worker = threading.Thread(target=self._worker_loop, daemon=True, name="v2t-worker")
-        self._worker.start()
+        """Start background workers and return immediately so HTTP can serve while the model loads."""
         self._reaper = threading.Thread(target=self._reaper_loop, daemon=True, name="v2t-reaper")
         self._reaper.start()
         self._download_worker = threading.Thread(
@@ -127,9 +112,55 @@ class ServiceManager:
                 pending = list(self._pending_requeue)
                 self._pending_requeue.clear()
                 self._save_tasks_locked()
+            # Queued tasks wait in the queue until the transcriber worker starts (after model load).
             for tid in pending:
                 self.work_queue.put(tid)
+        self._loader = threading.Thread(target=self._load_engine, daemon=True, name="v2t-loader")
+        self._loader.start()
         self._broadcast_health()
+
+    def _load_engine(self) -> None:
+        print(
+            f"[voice2txt-server] 正在后台加载 Paraformer-zh 模型 "
+            f"(device={self.engine_cfg['device']})...",
+            flush=True,
+        )
+        try:
+            engine = ParaformerEngine(
+                device=self.engine_cfg["device"],
+                use_vad=True,
+                use_punc=True,
+                check_remote=self.engine_cfg["check_remote"],
+                offline=self.engine_cfg["offline"],
+            )
+        except Exception as exc:
+            msg = " ".join(str(exc).split())[:500] or exc.__class__.__name__
+            with self.lock:
+                self.model_status = "error"
+                self.model_error = msg
+            print(f"[voice2txt-server] 模型加载失败: {msg}", flush=True)
+            self._broadcast_health()
+            return
+
+        with self.lock:
+            self.engine = engine
+            self.model_status = "ready"
+            self.model_error = None
+        print(
+            f"[voice2txt-server] 模型加载完成，耗时 {engine.load_seconds:.2f}s "
+            f"(device={engine.device}, ncpu={engine.ncpu})。",
+            flush=True,
+        )
+        self._worker = threading.Thread(target=self._worker_loop, daemon=True, name="v2t-worker")
+        self._worker.start()
+        self._broadcast_health()
+
+    def _ensure_model_available(self) -> None:
+        if self.model_status == "error":
+            raise HTTPException(
+                status_code=503,
+                detail=f"模型加载失败，无法继续任务: {self.model_error or '未知错误'}",
+            )
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -226,8 +257,10 @@ class ServiceManager:
         tmp_file.replace(TASKS_DB_PATH)
 
     def get_health(self, scope: str | None = None) -> dict[str, Any]:
-        engine = self.engine
         with self.lock:
+            engine = self.engine
+            model_status = self.model_status
+            model_error = self.model_error
             tasks = [t for t in self.tasks.values() if _owned(t.owner, scope)]
             uploads = [u for u in self.uploads.values() if _owned(u.owner, scope)]
             queued_count = sum(1 for t in tasks if t.status in {"queued", "waiting_upload"})
@@ -241,7 +274,9 @@ class ServiceManager:
                     active_id = None
         return {
             "status": "ok",
-            "ready": engine is not None,
+            "ready": engine is not None and model_status == "ready",
+            "model_status": model_status,
+            "model_error": model_error,
             "device": engine.device if engine else self.engine_cfg["device"],
             "ncpu": engine.ncpu if engine else max(1, os.cpu_count() or 1),
             "model_load_seconds": engine.load_seconds if engine else None,
@@ -892,6 +927,7 @@ class ServiceManager:
         *,
         is_admin: bool = False,
     ) -> list[dict[str, Any]]:
+        self._ensure_model_available()
         if not req.upload_ids:
             raise HTTPException(status_code=400, detail="请至少从文件列表中选择一个文件")
 
@@ -947,6 +983,7 @@ class ServiceManager:
         req: RetranscribeRequest,
         scope: str | None = None,
     ) -> dict[str, Any]:
+        self._ensure_model_available()
         with self.lock:
             old = self.tasks.get(task_id)
         if not old or not _owned(old.owner, scope):

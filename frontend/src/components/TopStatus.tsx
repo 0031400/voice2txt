@@ -19,7 +19,9 @@ const WS_LABEL: Record<WsState, string> = {
 };
 
 export function TopStatus({ wsState, health }: TopStatusProps) {
-  const ready = health?.ready ?? false;
+  const modelStatus = health?.model_status ?? (health?.ready ? "ready" : "loading");
+  const ready = modelStatus === "ready";
+  const failed = modelStatus === "error";
 
   return (
     <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center justify-end gap-4 border-b border-[#f0f0f0] bg-white/90 px-4 text-xs text-[#6b6b6b] backdrop-blur md:px-8">
@@ -33,20 +35,26 @@ export function TopStatus({ wsState, health }: TopStatusProps) {
           <span
             className="hidden items-center gap-1.5 sm:inline-flex"
             title={
-              health.model_load_seconds != null
-                ? `模型加载耗时 ${health.model_load_seconds.toFixed(1)}s`
-                : "模型状态"
+              failed
+                ? health.model_error || "模型加载失败"
+                : health.model_load_seconds != null
+                  ? `模型加载耗时 ${health.model_load_seconds.toFixed(1)}s`
+                  : "模型状态"
             }
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                ready ? "bg-emerald-500" : "bg-amber-400 animate-pulse"
+                failed ? "bg-rose-500" : ready ? "bg-emerald-500" : "bg-amber-400 animate-pulse"
               }`}
             />
-            {ready ? "模型已就绪" : "模型加载中..."}
-            <span className="hidden md:inline text-[#a3a3a3]">
-              · {health.device} · {health.ncpu} 线程
+            <span className={failed ? "text-rose-600" : undefined}>
+              {failed ? "模型加载失败" : ready ? "模型已就绪" : "模型加载中..."}
             </span>
+            {!failed && (
+              <span className="hidden text-[#a3a3a3] md:inline">
+                · {health.device} · {health.ncpu} 线程
+              </span>
+            )}
           </span>
 
           <span className="hidden items-center gap-1.5 lg:inline-flex">

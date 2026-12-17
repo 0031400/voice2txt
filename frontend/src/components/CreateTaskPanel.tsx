@@ -14,11 +14,12 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createTasks } from "../services/api";
-import type { TaskFormat, UploadRecord } from "../types/api";
+import type { HealthInfo, TaskFormat, UploadRecord } from "../types/api";
 import { formatBytes, formatDuration } from "../lib/format";
 
 interface CreateTaskPanelProps {
   uploads: UploadRecord[];
+  health: HealthInfo | null;
   isAdmin: boolean;
 }
 
@@ -32,7 +33,8 @@ const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
 
 type StatusFilter = "all" | "ready" | "uploading" | "downloading";
 
-export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
+export function CreateTaskPanel({ uploads, health, isAdmin }: CreateTaskPanelProps) {
+  const modelFailed = health?.model_status === "error";
   const [selectedUploadIds, setSelectedUploadIds] = useState<Set<string>>(new Set());
   const [fileQuery, setFileQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -161,6 +163,18 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
 
   return (
     <div className="space-y-5">
+      {modelFailed && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="min-w-0">
+            <div className="font-medium">模型加载失败，无法继续任务</div>
+            {health?.model_error && (
+              <div className="mt-0.5 break-all text-xs text-rose-600">{health.model_error}</div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 1. 选择文件 */}
       <section className="rounded-3xl border border-[#e5e5e5] bg-white p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -547,7 +561,7 @@ export function CreateTaskPanel({ uploads, isAdmin }: CreateTaskPanelProps) {
         </button>
         <button
           type="button"
-          disabled={submitting || totalSources === 0}
+          disabled={submitting || totalSources === 0 || modelFailed}
           onClick={() => void handleSubmit()}
           className="inline-flex items-center gap-2 rounded-full bg-[#0d0d0d] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#2f2f2f] disabled:cursor-not-allowed disabled:opacity-40"
         >

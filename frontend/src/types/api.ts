@@ -21,6 +21,8 @@ export type TaskStatus =
 export interface HealthInfo {
   status: string;
   ready: boolean;
+  model_status: "loading" | "ready" | "error";
+  model_error: string | null;
   device: string;
   ncpu: number;
   model_load_seconds: number | null;
