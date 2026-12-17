@@ -1,5 +1,13 @@
 import { useRef, useState } from "react";
-import { AlertCircle, FileAudio, Trash2, Upload } from "lucide-react";
+import {
+  CircleAlert,
+  CirclePlus,
+  FileAudio,
+  FileVideo,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { Link } from "react-router-dom";
 import { deleteUpload, initUpload, uploadFileContent } from "../services/api";
 import type { UploadRecord } from "../types/api";
 import { UPLOAD_STATUS_META, formatBytes, formatDuration } from "../lib/format";
@@ -8,10 +16,14 @@ interface UploadPanelProps {
   uploads: UploadRecord[];
 }
 
+const VIDEO_EXT = /\.(mp4|mkv|mov|avi|flv|wmv|webm|m4v|ts)$/i;
+
 export function UploadPanel({ uploads }: UploadPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [clientProgress, setClientProgress] = useState<Record<string, { loaded: number; total: number }>>({});
+  const [clientProgress, setClientProgress] = useState<
+    Record<string, { loaded: number; total: number }>
+  >({});
   const [error, setError] = useState<string | null>(null);
 
   async function startUploads(fileList: FileList | File[] | null) {
@@ -59,19 +71,7 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-xl shadow-black/20">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-            <Upload className="h-4 w-4 text-indigo-300" />
-            上传文件
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
-            支持音视频文件；上传进行中也可在下方创建任务，进度通过 WebSocket 实时推送
-          </p>
-        </div>
-      </div>
-
+    <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm shadow-sky-900/5 sm:p-6">
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -84,19 +84,21 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
           void startUploads(e.dataTransfer.files);
         }}
         onClick={() => inputRef.current?.click()}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center transition ${
+        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-10 text-center transition ${
           dragging
-            ? "border-indigo-400 bg-indigo-500/10"
-            : "border-slate-700 bg-slate-950/40 hover:border-indigo-500/60 hover:bg-slate-900"
+            ? "border-sky-400 bg-sky-50"
+            : "border-sky-200 bg-sky-50/40 hover:border-sky-300 hover:bg-sky-50/80"
         }`}
       >
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-300">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-sky-100 text-sky-500">
           <Upload className="h-5 w-5" />
         </div>
-        <div className="text-sm text-slate-200">
-          拖拽文件到此处，或 <span className="text-indigo-300">点击选择文件</span>
+        <div className="text-sm font-medium text-slate-700">
+          拖拽音视频文件到此处，或 <span className="text-sky-600">点击选择文件</span>
         </div>
-        <div className="text-xs text-slate-500">m4a / mp3 / wav / mp4 / mkv / mov 等音视频格式</div>
+        <div className="text-xs text-slate-400">
+          支持 m4a / mp3 / wav / mp4 / mkv / mov 等格式，可一次选择多个文件
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -110,19 +112,33 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
       </div>
 
       {error && (
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-600">
+          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {uploads.length > 0 && (
-        <div className="mt-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>上传文件列表（{uploads.length}）</span>
-            <span>可在下方「创建转换任务」中勾选</span>
+      <div className="mt-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-700">
+            上传记录
+            <span className="ml-1.5 text-xs font-normal text-slate-400">({uploads.length})</span>
+          </h2>
+          <Link
+            to="/new"
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
+          >
+            <CirclePlus className="h-3.5 w-3.5" />
+            用这些文件新建任务
+          </Link>
+        </div>
+
+        {uploads.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-sky-200 py-12 text-center text-sm text-slate-400">
+            还没有上传文件
           </div>
-          <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+        ) : (
+          <ul className="space-y-2.5">
             {uploads.map((up) => {
               const meta = UPLOAD_STATUS_META[up.status];
               const local = clientProgress[up.id];
@@ -135,35 +151,39 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
               const bytes =
                 up.status === "uploading" && local ? local.loaded : up.uploaded_bytes;
               const totalBytes = up.file_size_bytes || (local ? local.total : 0);
+              const isVideo = VIDEO_EXT.test(up.filename);
 
               return (
                 <li
                   key={up.id}
-                  className="rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5"
+                  className="rounded-2xl border border-sky-100 bg-white px-4 py-3 transition hover:border-sky-200"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800/80 text-sky-300">
-                      <FileAudio className="h-4 w-4" />
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-500">
+                      {isVideo ? <FileVideo className="h-4 w-4" /> : <FileAudio className="h-4 w-4" />}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm text-slate-100" title={up.filename}>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="truncate text-sm font-medium text-slate-700"
+                          title={up.filename}
+                        >
                           {up.filename}
                         </span>
                         <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${meta.badgeClass}`}
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
                         >
                           {up.status === "uploading" ? `${meta.label} ${pct}%` : meta.label}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-400">
                         <span>
                           {formatBytes(bytes)} / {formatBytes(totalBytes)}
                         </span>
                         {up.audio_duration_seconds != null && (
                           <span>时长 {formatDuration(up.audio_duration_seconds)}</span>
                         )}
-                        {up.error && <span className="text-rose-400">{up.error}</span>}
+                        {up.error && <span className="text-rose-500">{up.error}</span>}
                       </div>
                     </div>
                     <button
@@ -171,16 +191,16 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
                       disabled={up.status === "uploading"}
                       onClick={() => void handleDelete(up)}
                       title={up.status === "uploading" ? "上传中无法删除" : "删除上传文件"}
-                      className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
 
                   {up.status === "uploading" && (
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-sky-100">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-amber-400 to-indigo-400 transition-[width] duration-200"
+                        className="h-full rounded-full bg-gradient-to-r from-sky-400 to-blue-500 transition-[width] duration-200"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -189,8 +209,8 @@ export function UploadPanel({ uploads }: UploadPanelProps) {
               );
             })}
           </ul>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }

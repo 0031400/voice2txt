@@ -20,15 +20,20 @@ voice2txt/
 │       ├── uploads.py      # 上传初始化 / 二进制流式上传 / 列表 / 删除
 │       ├── tasks.py        # 任务创建、查询、结果、下载、重转、删除
 │       └── fs.py           # 服务端本机目录浏览（供前端选择路径）
-├── frontend/               # 前端（React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + Yarn）
+├── frontend/               # 前端（React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + React Router + Yarn）
 │   └── src/
-│       ├── App.tsx
+│       ├── App.tsx                  # 路由：/tasks、/new、/uploads（/ 重定向到 /tasks）
 │       ├── types/api.ts
 │       ├── lib/format.ts
 │       ├── services/api.ts          # REST 封装 + XHR 流式上传（含客户端进度）
 │       ├── hooks/useVoice2TxtWs.ts  # WebSocket 实时快照/增量更新 + 自动重连
+│       ├── pages/
+│       │   ├── TasksPage.tsx        # 转换任务列表
+│       │   ├── NewTaskPage.tsx      # 新建任务
+│       │   └── UploadsPage.tsx      # 上传任务列表
 │       └── components/
-│           ├── Header.tsx           # 连接状态、模型状态、队列计数
+│           ├── TopNav.tsx           # 浅蓝主题顶部导航（三个页面切换 + 连接/模型状态）
+│           ├── PageHeader.tsx       # 页面标题与右侧统计
 │           ├── UploadPanel.tsx      # 拖拽/选择上传，实时进度
 │           ├── FsBrowserModal.tsx   # 服务端本机路径浏览器
 │           ├── CreateTaskPanel.tsx  # 勾选上传（含上传中）+ 本机路径 + 参数

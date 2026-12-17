@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  AlertCircle,
   Braces,
+  CircleAlert,
   Clock,
   Download,
   Eye,
@@ -78,16 +78,16 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
     <li
       className={`rounded-2xl border px-4 py-3.5 transition ${
         isActive
-          ? "border-indigo-500/50 bg-indigo-500/[0.05]"
-          : "border-slate-800 bg-slate-950/40 hover:border-slate-700/80"
+          ? "border-sky-300 bg-sky-50/60 shadow-sm shadow-sky-500/10"
+          : "border-sky-100 bg-white hover:border-sky-200"
       }`}
     >
       <div className="flex items-start gap-3">
         <div
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
             task.source_type === "upload"
-              ? "bg-indigo-500/15 text-indigo-300"
-              : "bg-sky-500/15 text-sky-300"
+              ? "bg-sky-100 text-sky-600"
+              : "bg-blue-50 text-blue-500"
           }`}
         >
           {task.source_type === "upload" ? (
@@ -100,13 +100,13 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className="truncate text-sm font-medium text-slate-100"
+              className="truncate text-sm font-medium text-slate-700"
               title={task.source_label}
             >
               {task.source_label}
             </span>
             <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${statusMeta.badgeClass}`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusMeta.badgeClass}`}
             >
               {statusMeta.active && (
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
@@ -116,13 +116,13 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
                 ? ` ${progress}%`
                 : ""}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900/80 px-2 py-0.5 text-[10px] uppercase text-slate-400">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-100 bg-sky-50/60 px-2 py-0.5 text-[10px] font-medium uppercase text-sky-600">
               <FormatIcon className="h-3 w-3" />
               {task.format}
             </span>
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
             <span className="inline-flex items-center gap-1">
               <Clock className="h-3 w-3" />
               {formatDateTime(task.created_at)}
@@ -137,7 +137,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
               </span>
             )}
             {isCompleted && task.total_seconds != null && (
-              <span className="text-emerald-400/80">
+              <span className="text-emerald-600">
                 转写耗时 {task.total_seconds.toFixed(1)}s
                 {task.transcribe_seconds != null
                   ? `（识别 ${task.transcribe_seconds.toFixed(1)}s）`
@@ -146,10 +146,10 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
             )}
           </div>
 
-          <div className="mt-1 text-xs text-slate-400">
+          <div className="mt-1 text-xs text-slate-500">
             {task.status === "failed" && task.error ? (
-              <span className="inline-flex items-start gap-1 text-rose-300">
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span className="inline-flex items-start gap-1 text-rose-600">
+                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 {task.error}
               </span>
             ) : (
@@ -158,7 +158,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
           </div>
 
           {statusMeta.active && (
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sky-100">
               <div
                 className={`h-full rounded-full ${statusMeta.barClass} transition-[width] duration-300`}
                 style={{
@@ -175,13 +175,13 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
           )}
 
           {isCompleted && task.text_preview && (
-            <div className="mt-2 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2 text-xs leading-relaxed text-slate-400">
+            <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50/40 px-3 py-2 text-xs leading-relaxed text-slate-500">
               {task.text_preview}
             </div>
           )}
 
           {isCompleted && (
-            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-600">
+            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
               <FileAudio className="h-3 w-3 shrink-0" />
               <span className="truncate" title={task.output_path}>
                 {task.output_path}
@@ -189,9 +189,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
             </div>
           )}
 
-          {actionError && (
-            <div className="mt-1.5 text-[11px] text-rose-400">{actionError}</div>
-          )}
+          {actionError && <div className="mt-1.5 text-[11px] text-rose-500">{actionError}</div>}
 
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {isCompleted && task.output_exists && (
@@ -199,7 +197,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
                 <button
                   type="button"
                   onClick={onOpenResult}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/90 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-400"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm shadow-sky-500/25 transition hover:bg-sky-600"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   查看结果
@@ -207,7 +205,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
                 <a
                   href={getTaskDownloadUrl(task.id)}
                   download
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-200"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
                 >
                   <Download className="h-3.5 w-3.5" />
                   下载
@@ -219,7 +217,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleRetranscribe()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 transition hover:border-slate-600 hover:text-slate-100 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs text-slate-600 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 按相同参数重新转写
@@ -230,7 +228,7 @@ export function TaskCard({ task, isActive, onOpenResult }: TaskCardProps) {
               disabled={busy || isRunning || task.status === "waiting_upload"}
               onClick={() => void handleDelete()}
               title={isRunning ? "正在执行的任务无法删除" : "删除任务记录"}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs text-slate-500 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" />
               删除

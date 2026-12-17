@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Check, Copy, Download, FileText, X } from "lucide-react";
+import { Check, CircleAlert, Copy, Download, FileText, X } from "lucide-react";
 import { fetchTaskResult, getTaskDownloadUrl } from "../services/api";
 import type { TaskRecord, TaskResultResponse } from "../types/api";
 import { fileNameFromPath, formatDateTime } from "../lib/format";
@@ -64,21 +64,27 @@ export function ResultDrawer({ taskId, task, onClose }: ResultDrawerProps) {
   const title = task?.source_label ? fileNameFromPath(task.source_label) : "转写结果";
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm">
-      <div className="flex h-full w-full max-w-2xl flex-col border-l border-slate-800 bg-slate-950 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-4">
+    <div
+      className="fixed inset-0 z-40 flex justify-end bg-slate-900/25 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex h-full w-full max-w-2xl flex-col border-l border-sky-100 bg-white shadow-2xl shadow-sky-900/15"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-sky-100 px-5 py-4">
           <div className="min-w-0">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-              <FileText className="h-4 w-4 text-indigo-300" />
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+              <FileText className="h-4 w-4 text-sky-500" />
               <span className="truncate" title={title}>
                 {title}
               </span>
             </h3>
-            <p className="mt-1 truncate text-xs text-slate-500" title={result?.output_path}>
+            <p className="mt-1 truncate text-xs text-slate-400" title={result?.output_path}>
               {result?.output_path ?? task?.output_path ?? ""}
             </p>
             {task && (
-              <p className="mt-0.5 text-[11px] text-slate-500">
+              <p className="mt-0.5 text-[11px] text-slate-400">
                 完成于 {formatDateTime(task.finished_at)}
                 {task.total_seconds != null ? ` · 转写耗时 ${task.total_seconds.toFixed(1)}s` : ""}
               </p>
@@ -87,32 +93,36 @@ export function ResultDrawer({ taskId, task, onClose }: ResultDrawerProps) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-sky-50 hover:text-slate-600"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-slate-800/70 px-5 py-3">
+        <div className="flex items-center gap-2 border-b border-sky-100/80 bg-sky-50/40 px-5 py-3">
           <button
             type="button"
             disabled={!result}
             onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 transition hover:border-indigo-500/50 hover:text-indigo-200 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700 disabled:opacity-40"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-500" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
             {copied ? "已复制" : "复制全文"}
           </button>
           <a
             href={getTaskDownloadUrl(taskId)}
             download
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 transition hover:border-emerald-500/50 hover:text-emerald-200"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-sky-300 hover:text-sky-700"
           >
             <Download className="h-3.5 w-3.5" />
             下载文件
           </a>
           {result && (
-            <span className="ml-auto text-[11px] text-slate-500">
+            <span className="ml-auto text-[11px] text-slate-400">
               {result.content.length.toLocaleString()} 字符 · {result.format.toUpperCase()}
             </span>
           )}
@@ -124,12 +134,12 @@ export function ResultDrawer({ taskId, task, onClose }: ResultDrawerProps) {
               正在读取转写结果...
             </div>
           ) : error ? (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
-              <AlertCircle className="h-4 w-4 shrink-0" />
+            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600">
+              <CircleAlert className="h-4 w-4 shrink-0" />
               {error}
             </div>
           ) : result ? (
-            <pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-800 bg-slate-900/60 p-4 font-sans text-sm leading-7 text-slate-200">
+            <pre className="whitespace-pre-wrap break-words rounded-2xl border border-sky-100 bg-sky-50/30 p-4 font-sans text-sm leading-7 text-slate-700">
               {result.content || "（结果为空）"}
             </pre>
           ) : null}
