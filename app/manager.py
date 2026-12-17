@@ -457,6 +457,34 @@ class ServiceManager:
         return t or "video"
 
     @staticmethod
+    def _fetch_bilibili_pages(bvid: str) -> tuple[list[dict[str, Any]], str | None]:
+        """Fetch multi-P page list (part title + duration) from Bilibili's public view API."""
+        import urllib.request
+
+        try:
+            api = f"https://api.bilibili.com/x/web-interface/view?bvid={urllib.parse.quote(bvid)}"
+            req = urllib.request.Request(
+                api,
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+                    ),
+                    "Referer": "https://www.bilibili.com/",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            if payload.get("code") != 0:
+                return [], None
+            data = payload.get("data") or {}
+            pages = [p for p in (data.get("pages") or []) if isinstance(p, dict)]
+            uploader = (data.get("owner") or {}).get("name")
+            return pages, str(uploader) if uploader else None
+        except Exception:
+            return [], None
+
+    @staticmethod
     def _download_filename(title: str) -> str:
         base = sanitize_filename(title)
         if base.lower().endswith(".m4a"):
@@ -477,6 +505,9 @@ class ServiceManager:
             "noprogress": True,
             "skip_download": True,
             "socket_timeout": 30,
+            # Flat extraction keeps playlist probing fast: a 100+ part Bilibili video would
+            # otherwise be fully resolved page by page (minutes / rate-limited).
+            "extract_flat": True,
         }
         try:
             with YoutubeDL(opts) as ydl:
@@ -495,13 +526,39 @@ class ServiceManager:
 
         if raw_entries is not None:
             entries = [e for e in raw_entries if isinstance(e, dict)]
+            bilibili_pages: list[dict[str, Any]] = []
+            if entries and any(not e.get("title") for e in entries):
+                first_url = str(entries[0].get("webpage_url") or entries[0].get("url") or "")
+                bvid_match = re.search(r"(BV[0-9A-Za-z]{10})", first_url)
+                if bvid_match:
+                    bilibili_pages, page_uploader = self._fetch_bilibili_pages(bvid_match.group(1))
+                    if page_uploader and not uploader:
+                        uploader = page_uploader
+
             for idx, e in enumerate(entries, start=1):
-                raw_title = str(e.get("title") or "").strip() or f"视频 {idx}"
-                title = self._clean_entry_title(raw_title, playlist_title)
-                entry_url = str(
-                    e.get("webpage_url") or e.get("original_url") or e.get("url") or cleaned
-                )
+                entry_url = str(e.get("webpage_url") or e.get("url") or cleaned)
+                raw_title = str(e.get("title") or "").strip()
                 dur = e.get("duration")
+                # Bilibili flat entries only carry a URL: fill title/duration from the page list.
+                if (not raw_title or dur is None) and bilibili_pages:
+                    page_no: int | None = None
+                    try:
+                        qs = urllib.parse.parse_qs(urllib.parse.urlparse(entry_url).query)
+                        if qs.get("p"):
+                            page_no = int(qs["p"][0])
+                    except (TypeError, ValueError):
+                        page_no = None
+                    if page_no is None and len(bilibili_pages) == len(entries):
+                        page_no = idx
+                    if page_no is not None and 1 <= page_no <= len(bilibili_pages):
+                        page_info = bilibili_pages[page_no - 1]
+                        if not raw_title:
+                            raw_title = str(page_info.get("part") or "").strip() or f"P{page_no}"
+                        if dur is None:
+                            dur = page_info.get("duration")
+                if not raw_title:
+                    raw_title = f"视频 {idx}"
+                title = self._clean_entry_title(raw_title, playlist_title)
                 try:
                     dur_val = float(dur) if dur is not None else None
                 except (TypeError, ValueError):
