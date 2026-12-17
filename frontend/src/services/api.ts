@@ -214,6 +214,12 @@ export function retranscribeTask(
   });
 }
 
+export function cancelTask(taskId: string): Promise<{ task: TaskRecord }> {
+  return requestJson<{ task: TaskRecord }>(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, {
+    method: "POST",
+  });
+}
+
 export function deleteTask(taskId: string): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}`, {
     method: "DELETE",

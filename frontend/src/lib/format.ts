@@ -84,6 +84,12 @@ export const TASK_STATUS_META: Record<
     barClass: "bg-rose-500",
     active: false,
   },
+  cancelled: {
+    label: "已取消",
+    badgeClass: "bg-[#f4f4f4] text-[#8f8f8f] border-transparent",
+    barClass: "bg-[#b4b4b4]",
+    active: false,
+  },
 };
 
 export const UPLOAD_STATUS_META: Record<

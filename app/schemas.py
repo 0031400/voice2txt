@@ -15,6 +15,7 @@ TaskStatus = Literal[
     "transcribing",
     "completed",
     "failed",
+    "cancelled",
 ]
 
 

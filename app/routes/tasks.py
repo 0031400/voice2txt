@@ -86,6 +86,12 @@ def retranscribe_task(
     return {"task": task}
 
 
+@router.post("/{task_id}/cancel")
+def cancel_task(task_id: str, request: Request, session: Session = Depends(get_current_session)):
+    task = request.app.state.manager.cancel_task(task_id, session.scope_owner)
+    return {"task": task}
+
+
 @router.delete("/{task_id}")
 def delete_task(task_id: str, request: Request, session: Session = Depends(get_current_session)):
     request.app.state.manager.delete_task(task_id, session.scope_owner)

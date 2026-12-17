@@ -15,7 +15,8 @@ export type TaskStatus =
   | "extracting"
   | "transcribing"
   | "completed"
-  | "failed";
+  | "failed"
+  | "cancelled";
 
 export interface HealthInfo {
   status: string;

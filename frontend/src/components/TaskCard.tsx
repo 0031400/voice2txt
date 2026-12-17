@@ -7,11 +7,13 @@ import {
   FileText,
   RotateCcw,
   Server,
+  Square,
   Subtitles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
-import { deleteTask, getTaskDownloadUrl, retranscribeTask } from "../services/api";
+import { cancelTask, deleteTask, getTaskDownloadUrl, retranscribeTask } from "../services/api";
 import type { TaskFormat, TaskRecord } from "../types/api";
 import {
   TASK_STATUS_META,
@@ -39,6 +41,8 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
   const statusMeta = TASK_STATUS_META[task.status];
   const FormatIcon = FORMAT_ICON[task.format];
   const isRunning = task.status === "extracting" || task.status === "transcribing";
+  const isWaitingOrQueued = task.status === "waiting_upload" || task.status === "queued";
+  const isActiveStatus = isRunning || isWaitingOrQueued;
   const isCompleted = task.status === "completed";
   const progress = Math.max(0, Math.min(100, task.progress_percent));
   const barWidth =
@@ -72,6 +76,18 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "重新转写失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancel() {
+    setActionError(null);
+    setBusy(true);
+    try {
+      await cancelTask(task.id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "取消失败");
     } finally {
       setBusy(false);
     }
@@ -200,6 +216,22 @@ export function TaskCard({ task, showOwner = false, isActive, onOpenResult }: Ta
             className="rounded-full border border-[#e5e5e5] bg-white p-1.5 text-[#5d5d5d] transition hover:bg-[#f7f7f7] hover:text-[#0d0d0d] disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {isActiveStatus && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleCancel()}
+            title={isWaitingOrQueued ? "取消任务" : "停止任务"}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#e5e5e5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0d0d0d] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 sm:px-3"
+          >
+            {isWaitingOrQueued ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Square className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden sm:inline">{isWaitingOrQueued ? "取消" : "停止"}</span>
           </button>
         )}
         <button

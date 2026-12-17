@@ -61,7 +61,15 @@ def probe_media_duration(input_path: Path) -> float | None:
     return None
 
 
-def extract_wav_16k(input_path: Path, wav_path: Path) -> None:
+class TranscribeCancelled(Exception):
+    """Raised from inside the engine when the task has been cancelled."""
+
+
+def extract_wav_16k(
+    input_path: Path,
+    wav_path: Path,
+    should_cancel: Callable[[], bool] | None = None,
+) -> None:
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("未找到 ffmpeg，请先安装并加入系统 PATH。")
@@ -69,6 +77,10 @@ def extract_wav_16k(input_path: Path, wav_path: Path) -> None:
     cmd = [
         ffmpeg_bin,
         "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostats",
         "-y",
         "-i",
         str(input_path),
@@ -81,16 +93,32 @@ def extract_wav_16k(input_path: Path, wav_path: Path) -> None:
         "1",
         str(wav_path),
     ]
-    proc = subprocess.run(
+    proc = subprocess.Popen(
         cmd,
-        stdout=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
+    stderr_text = ""
+    while True:
+        try:
+            _, stderr_text = proc.communicate(timeout=0.2)
+            break
+        except subprocess.TimeoutExpired:
+            if should_cancel is not None and should_cancel():
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.communicate(timeout=5)
+                except Exception:
+                    pass
+                raise TranscribeCancelled()
     if proc.returncode != 0:
-        raise RuntimeError(f"ffmpeg 提取音频失败:\n{proc.stderr.strip()}")
+        raise RuntimeError(f"ffmpeg 提取音频失败:\n{(stderr_text or '').strip()}")
 
 
 def resolve_output_path(input_path: Path, output_arg: Path, fmt: str) -> tuple[Path, str]:
@@ -267,12 +295,20 @@ class ParaformerEngine:
         hotword: str = "",
         batch_size_s: int = 180,
         on_progress: ProgressCallback | None = None,
+        should_cancel: Callable[[], bool] | None = None,
     ) -> TranscribeResult:
         t0 = time.perf_counter()
+
+        def check_cancel() -> None:
+            if should_cancel is not None and should_cancel():
+                raise TranscribeCancelled()
+
+        check_cancel()
         duration = probe_media_duration(input_path)
         need_sentence_ts = (fmt == "srt") or timestamps or (fmt == "json")
 
         def report(stage: str, pct: int, msg: str) -> None:
+            check_cancel()
             if on_progress:
                 on_progress(stage, max(0, min(100, pct)), msg)
 
@@ -280,7 +316,8 @@ class ParaformerEngine:
             wav_path = Path(tmp_dir) / "audio_16k.wav"
             report("extracting", 5, "正在调用 ffmpeg 提取 16kHz 音频...")
             t_ext = time.perf_counter()
-            extract_wav_16k(input_path, wav_path)
+            extract_wav_16k(input_path, wav_path, should_cancel=should_cancel)
+            check_cancel()
             extract_seconds = round(time.perf_counter() - t_ext, 2)
 
             report("transcribing", 15, "正在进行语音活动检测 (VAD)...")
@@ -299,8 +336,10 @@ class ParaformerEngine:
             progress_state = {"total_segments": 0, "done_segments": 0}
 
             def tracked_inference(inp, *args, **kwargs):
+                check_cancel()
                 sub_model = kwargs.get("model")
                 res = orig_inference(inp, *args, **kwargs)
+                check_cancel()
                 if sub_model is self.model.vad_model:
                     segs = res[0].get("value", []) if res else []
                     progress_state["total_segments"] = max(1, len(segs))
@@ -333,6 +372,7 @@ class ParaformerEngine:
             finally:
                 self.model.inference = orig_inference  # type: ignore[method-assign]
 
+            check_cancel()
             transcribe_seconds = round(time.perf_counter() - t_asr, 2)
 
         item: dict[str, Any] = results[0] if results else {"text": ""}

@@ -25,7 +25,12 @@ from app.config import (
     now_iso,
     sanitize_filename,
 )
-from app.engine import ParaformerEngine, probe_media_duration, unique_output_path
+from app.engine import (
+    ParaformerEngine,
+    TranscribeCancelled,
+    probe_media_duration,
+    unique_output_path,
+)
 from app.schemas import (
     CreateTasksRequest,
     RetranscribeRequest,
@@ -74,6 +79,7 @@ class ServiceManager:
         self._pending_requeue: list[str] = []
         self.work_queue: queue.Queue[str] = queue.Queue()
         self.cancelled_ids: set[str] = set()
+        self.cancel_requested: set[str] = set()
         self.active_task_id: str | None = None
 
         self.download_queue: queue.Queue[str] = queue.Queue()
@@ -974,6 +980,59 @@ class ServiceManager:
         )
         return self._enqueue_task(rec, push_to_worker=True)
 
+    def cancel_task(self, task_id: str, scope: str | None = None) -> dict[str, Any]:
+        """Cancel a waiting/queued task immediately, or stop a running one at the next checkpoint."""
+        pub: dict[str, Any] | None = None
+        with self.lock:
+            rec = self.tasks.get(task_id)
+            if not rec or not _owned(rec.owner, scope):
+                raise HTTPException(status_code=404, detail="任务不存在")
+            if rec.status in {"completed", "failed", "cancelled"}:
+                raise HTTPException(status_code=409, detail="任务已结束，无法取消")
+            if rec.status in {"waiting_upload", "queued"}:
+                self.cancelled_ids.add(task_id)
+                rec.status = "cancelled"
+                rec.stage_message = "已取消"
+                rec.finished_at = now_iso()
+                rec.error = None
+                self._save_tasks_locked()
+                pub = rec.to_public()
+                self.ws.send_task(pub)
+            else:
+                # extracting / transcribing: ask the worker to stop at the next checkpoint
+                if task_id not in self.cancel_requested:
+                    self.cancel_requested.add(task_id)
+                    rec.stage_message = "正在停止任务..."
+                    self._save_tasks_locked()
+                    pub = rec.to_public()
+                    self.ws.send_task(pub)
+                else:
+                    pub = rec.to_public()
+        self._broadcast_health()
+        assert pub is not None
+        return pub
+
+    def _finish_cancelled_task(self, task_id: str) -> None:
+        pub: dict[str, Any] | None = None
+        with self.lock:
+            rec = self.tasks.get(task_id)
+            if rec is None:
+                return
+            try:
+                out_path = Path(rec.output_path)
+                if out_path.is_file():
+                    out_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            rec.status = "cancelled"
+            rec.stage_message = "已取消"
+            rec.error = None
+            rec.finished_at = now_iso()
+            self._save_tasks_locked()
+            pub = rec.to_public()
+        if pub is not None:
+            self.ws.send_task(pub)
+
     def delete_task(self, task_id: str, scope: str | None = None) -> None:
         with self.lock:
             rec = self.tasks.get(task_id)
@@ -1016,6 +1075,8 @@ class ServiceManager:
                     if task_id in self.cancelled_ids or task_id not in self.tasks:
                         continue
                     rec = self.tasks[task_id]
+                    if rec.status != "queued":
+                        continue
                     self.active_task_id = task_id
                     rec.status = "extracting"
                     rec.progress_percent = 3
@@ -1033,6 +1094,8 @@ class ServiceManager:
                     raise RuntimeError(f"输入文件不存在: {input_path}")
 
                 def on_progress(stage: str, pct: int, msg: str) -> None:
+                    if task_id in self.cancel_requested:
+                        return
                     status = "extracting" if stage == "extracting" else "transcribing"
                     self._update_task(
                         task_id,
@@ -1042,15 +1105,24 @@ class ServiceManager:
                         stage_message=msg,
                     )
 
-                res = self.engine.transcribe(
-                    input_path,
-                    output_path,
-                    fmt=rec.format,
-                    timestamps=rec.timestamps,
-                    hotword=rec.hotword,
-                    batch_size_s=rec.batch_size_s,
-                    on_progress=on_progress,
-                )
+                try:
+                    res = self.engine.transcribe(
+                        input_path,
+                        output_path,
+                        fmt=rec.format,
+                        timestamps=rec.timestamps,
+                        hotword=rec.hotword,
+                        batch_size_s=rec.batch_size_s,
+                        on_progress=on_progress,
+                        should_cancel=lambda: task_id in self.cancel_requested,
+                    )
+                except TranscribeCancelled:
+                    self._finish_cancelled_task(task_id)
+                    continue
+
+                if task_id in self.cancel_requested:
+                    self._finish_cancelled_task(task_id)
+                    continue
 
                 preview = res.content.strip()
                 if len(preview) > 260:
@@ -1080,6 +1152,7 @@ class ServiceManager:
                     error=str(exc),
                 )
             finally:
+                self.cancel_requested.discard(task_id)
                 with self.lock:
                     if self.active_task_id == task_id:
                         self.active_task_id = None
