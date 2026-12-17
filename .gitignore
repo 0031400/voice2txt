@@ -10,3 +10,8 @@ wheels/
 .venv
 /in/
 /out/
+/tmp/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

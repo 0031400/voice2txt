@@ -1,0 +1,113 @@
+# Voice2Txt
+
+基于 FunASR **Paraformer-zh**（+ `fsmn-vad` 端点检测 + `ct-punc` 标点恢复）的本地音视频转文字工具，提供命令行与本地 HTTP 工作台两种用法。模型在服务启动时加载一次并常驻内存，后续任务无需重复加载。
+
+## 目录结构
+
+```text
+voice2txt/
+├── main.py                 # CLI 入口：单文件转写
+├── server.py               # HTTP 服务入口（启动时预加载模型）
+├── app/                    # 后端（FastAPI）
+│   ├── main.py             # create_app / 路由注册 / WebSocket / 静态前端托管
+│   ├── config.py           # 路径常量、媒体扩展名、工具函数
+│   ├── schemas.py          # Pydantic 请求模型 + TaskRecord / UploadRecord
+│   ├── engine.py           # ParaformerEngine（模型加载、ffmpeg 提取、转写、进度回调）
+│   ├── manager.py          # ServiceManager（上传库、任务队列、单 worker、JSON 持久化、超时清理）
+│   ├── ws.py               # WebSocket 连接管理与广播（线程安全）
+│   └── routes/
+│       ├── health.py       # GET  /api/health
+│       ├── uploads.py      # 上传初始化 / 二进制流式上传 / 列表 / 删除
+│       ├── tasks.py        # 任务创建、查询、结果、下载、重转、删除
+│       └── fs.py           # 服务端本机目录浏览（供前端选择路径）
+├── frontend/               # 前端（React 19 + Vite 8 + TypeScript + Tailwind CSS v4 + Yarn）
+│   └── src/
+│       ├── App.tsx
+│       ├── types/api.ts
+│       ├── lib/format.ts
+│       ├── services/api.ts          # REST 封装 + XHR 流式上传（含客户端进度）
+│       ├── hooks/useVoice2TxtWs.ts  # WebSocket 实时快照/增量更新 + 自动重连
+│       └── components/
+│           ├── Header.tsx           # 连接状态、模型状态、队列计数
+│           ├── UploadPanel.tsx      # 拖拽/选择上传，实时进度
+│           ├── FsBrowserModal.tsx   # 服务端本机路径浏览器
+│           ├── CreateTaskPanel.tsx  # 勾选上传（含上传中）+ 本机路径 + 参数
+│           ├── TaskList.tsx         # 任务队列与筛选
+│           ├── TaskCard.tsx         # 单个任务进度/结果/操作
+│           └── ResultDrawer.tsx     # 查看结果、复制、下载
+├── in/                     # 默认输入目录
+├── out/                    # 默认输出目录
+└── tmp/                    # 上传临时文件、任务/上传历史 JSON（已 gitignore）
+```
+
+## 快速开始
+
+### 方式一：HTTP 工作台（推荐）
+
+构建前端（只需一次，之后改前端才需要重新构建）：
+
+```powershell
+cd D:\file\python\voice2txt\frontend
+yarn install
+yarn build
+```
+
+启动服务（启动时加载模型约 30 秒，之后访问页面即可使用）：
+
+```powershell
+cd D:\file\python\voice2txt
+uv run python server.py --host 127.0.0.1 --port 8000
+```
+
+浏览器打开 http://127.0.0.1:8000 。
+
+前端开发模式（热更新，`/api` 与 `/ws` 自动代理到 8000 端口）：
+
+```powershell
+cd D:\file\python\voice2txt\frontend
+yarn dev
+```
+
+`server.py` 可选参数：`--device auto|cpu|cuda:0`、`--ncpu N`、`--offline`（纯离线，仅用本地缓存模型）、`--check-remote`（联网检查模型更新，默认跳过）。
+
+### 方式二：命令行单文件转写
+
+```powershell
+cd D:\file\python\voice2txt
+uv run python main.py "D:\path\to\input.mp4" "out\output.txt"
+uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
+```
+
+## 功能说明
+
+- **模型常驻**：服务启动时加载一次模型，所有任务复用同一实例，不再重复耗加载时间。
+- **WebSocket 实时进展**（`/ws`）：
+  - 连接时下发 `snapshot`（健康状态、上传列表、任务列表）
+  - 上传进度 `upload_updated`、上传移除 `upload_removed`
+  - 任务进度 `task_updated`：排队 → 提取音频 → VAD 分段 → 逐段识别（百分比）→ 标点/时间轴 → 完成/失败，以及 `task_removed`
+  - 健康状态 `health_updated`（队列数、运行数、上传中数量）
+- **上传板块**：
+  - 拖拽或点击选择多个音视频文件，浏览器通过 `POST /api/uploads/init` + `PUT /api/uploads/{id}/content` 流式上传
+  - 上传过程中即可在「创建转换任务」中勾选该文件，任务会进入 `waiting_upload` 状态并在上传完成后自动开始转写
+  - 客户端断开或长时间无数据的上传会被自动标记为失败并清理
+- **服务端本机路径**：
+  - 直接填写服务端文件或目录路径（多行），或用内置目录浏览器选择，支持递归扫描文件夹
+- **转写参数**：输出格式 `txt / srt / json`、TXT 句级时间戳、热词、批处理时长、自定义输出目录
+- **任务结果**：在线查看、复制全文、下载文件、按相同参数重新转写、删除记录
+- **持久化**：任务与上传记录保存在 `tmp/tasks.json`、`tmp/uploads.json`；服务重启时未完成任务会标记为中断
+
+## 主要 API
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| GET | `/api/health` | 服务与模型状态 |
+| POST | `/api/uploads/init` | 初始化上传 `{filename, size_bytes}`，返回 `upload.id` |
+| PUT | `/api/uploads/{id}/content` | 以 `application/octet-stream` 流式上传文件内容 |
+| GET / DELETE | `/api/uploads`、`/api/uploads/{id}` | 上传列表 / 删除上传文件 |
+| POST | `/api/tasks` | 创建任务 `{upload_ids, local_paths, output_dir, format, timestamps, hotword, batch_size_s, recursive}` |
+| GET | `/api/tasks`、`/api/tasks/{id}` | 任务列表 / 单个任务 |
+| GET | `/api/tasks/{id}/result`、`/api/tasks/{id}/download` | 结果内容 / 下载输出文件 |
+| POST | `/api/tasks/{id}/retranscribe` | 按新参数重新转写 |
+| DELETE | `/api/tasks/{id}` | 删除任务 |
+| GET | `/api/fs/browse?path=` | 浏览服务端目录（不传 path 返回磁盘根与快捷入口） |
+| WS | `/ws` | 实时事件推送 |

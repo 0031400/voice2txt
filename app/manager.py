@@ -1,0 +1,637 @@
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+import uuid
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+
+from app.config import (
+    BASE_DIR,
+    DEFAULT_IN_DIR,
+    DEFAULT_OUT_DIR,
+    MEDIA_EXTENSIONS,
+    TASKS_DB_PATH,
+    TMP_DIR,
+    UPLOAD_DIR,
+    UPLOADS_DB_PATH,
+    clean_user_path,
+    now_iso,
+    sanitize_filename,
+)
+from app.engine import ParaformerEngine, probe_media_duration, unique_output_path
+from app.schemas import (
+    CreateTasksRequest,
+    RetranscribeRequest,
+    TaskFormat,
+    TaskRecord,
+    UploadRecord,
+)
+from app.ws import ConnectionManager
+
+
+class ServiceManager:
+    def __init__(self, engine_cfg: dict[str, Any], ws_manager: ConnectionManager) -> None:
+        self.engine_cfg = engine_cfg
+        self.ws = ws_manager
+        self.engine: ParaformerEngine | None = None
+        self.lock = threading.RLock()
+
+        self.uploads: dict[str, UploadRecord] = {}
+        self.upload_order: list[str] = []
+        self._upload_last_push: dict[str, tuple[float, int]] = {}
+        self._upload_activity: dict[str, float] = {}
+
+        self.tasks: dict[str, TaskRecord] = {}
+        self.task_order: list[str] = []
+        self.work_queue: queue.Queue[str] = queue.Queue()
+        self.cancelled_ids: set[str] = set()
+        self.active_task_id: str | None = None
+
+        self._stop_event = threading.Event()
+        self._worker: threading.Thread | None = None
+        self._reaper: threading.Thread | None = None
+
+        DEFAULT_IN_DIR.mkdir(parents=True, exist_ok=True)
+        DEFAULT_OUT_DIR.mkdir(parents=True, exist_ok=True)
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        self._load_history()
+
+    def start(self) -> None:
+        print(
+            f"[voice2txt-server] 正在启动并加载 Paraformer-zh 模型 "
+            f"(device={self.engine_cfg['device']}, ncpu={self.engine_cfg['ncpu']})...",
+            flush=True,
+        )
+        self.engine = ParaformerEngine(
+            device=self.engine_cfg["device"],
+            ncpu=self.engine_cfg["ncpu"],
+            use_vad=True,
+            use_punc=True,
+            check_remote=self.engine_cfg["check_remote"],
+            offline=self.engine_cfg["offline"],
+        )
+        print(
+            f"[voice2txt-server] 模型加载完成，耗时 {self.engine.load_seconds:.2f}s "
+            f"(device={self.engine.device}, ncpu={self.engine.ncpu})。",
+            flush=True,
+        )
+        self._worker = threading.Thread(target=self._worker_loop, daemon=True, name="v2t-worker")
+        self._worker.start()
+        self._reaper = threading.Thread(target=self._reaper_loop, daemon=True, name="v2t-reaper")
+        self._reaper.start()
+        self._broadcast_health()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self.work_queue.put("__STOP__")
+        if self._worker and self._worker.is_alive():
+            self._worker.join(timeout=3)
+        if self._reaper and self._reaper.is_alive():
+            self._reaper.join(timeout=2)
+
+    def _reaper_loop(self) -> None:
+        """Mark uploads whose client vanished mid-upload as failed."""
+        timeout = 90.0
+        while not self._stop_event.wait(5.0):
+            now = time.monotonic()
+            stale_ids: list[str] = []
+            with self.lock:
+                for uid, rec in self.uploads.items():
+                    if rec.status != "uploading":
+                        self._upload_activity.pop(uid, None)
+                        continue
+                    last = self._upload_activity.get(uid)
+                    if last is None:
+                        self._upload_activity[uid] = now
+                    elif now - last > timeout:
+                        stale_ids.append(uid)
+            for uid in stale_ids:
+                self.mark_upload_failed(uid, "上传超时或客户端连接中断")
+
+    def _load_history(self) -> None:
+        if UPLOADS_DB_PATH.is_file():
+            try:
+                raw = json.loads(UPLOADS_DB_PATH.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    for item in raw:
+                        rec = UploadRecord(**item)
+                        if rec.status == "uploading":
+                            rec.status = "failed"
+                            rec.error = "服务重启，上传已中断"
+                            rec.finished_at = now_iso()
+                        self.uploads[rec.id] = rec
+                        self.upload_order.append(rec.id)
+            except Exception:
+                pass
+
+        if TASKS_DB_PATH.is_file():
+            try:
+                raw = json.loads(TASKS_DB_PATH.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    for item in raw:
+                        rec = TaskRecord(**item)
+                        if rec.status in {"waiting_upload", "queued", "extracting", "transcribing"}:
+                            rec.status = "failed"
+                            rec.stage_message = "服务重启，任务已中断"
+                            rec.error = "服务重启前任务未完成"
+                            rec.finished_at = now_iso()
+                        self.tasks[rec.id] = rec
+                        self.task_order.append(rec.id)
+            except Exception:
+                pass
+
+    def _save_uploads_locked(self) -> None:
+        TMP_DIR.mkdir(parents=True, exist_ok=True)
+        payload = [asdict(self.uploads[uid]) for uid in self.upload_order if uid in self.uploads]
+        tmp_file = UPLOADS_DB_PATH.with_suffix(".tmp")
+        tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp_file.replace(UPLOADS_DB_PATH)
+
+    def _save_tasks_locked(self) -> None:
+        TMP_DIR.mkdir(parents=True, exist_ok=True)
+        payload = [asdict(self.tasks[tid]) for tid in self.task_order if tid in self.tasks]
+        tmp_file = TASKS_DB_PATH.with_suffix(".tmp")
+        tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp_file.replace(TASKS_DB_PATH)
+
+    def get_health(self) -> dict[str, Any]:
+        engine = self.engine
+        with self.lock:
+            queued_count = sum(
+                1 for t in self.tasks.values() if t.status in {"queued", "waiting_upload"}
+            )
+            running_count = sum(
+                1 for t in self.tasks.values() if t.status in {"extracting", "transcribing"}
+            )
+            uploading_count = sum(1 for u in self.uploads.values() if u.status == "uploading")
+        return {
+            "status": "ok",
+            "ready": engine is not None,
+            "device": engine.device if engine else self.engine_cfg["device"],
+            "ncpu": engine.ncpu if engine else self.engine_cfg["ncpu"],
+            "model_load_seconds": engine.load_seconds if engine else None,
+            "models": ["paraformer-zh", "fsmn-vad", "ct-punc"],
+            "queued_count": queued_count,
+            "running_count": running_count,
+            "uploading_count": uploading_count,
+            "active_task_id": self.active_task_id,
+            "base_dir": str(BASE_DIR),
+            "default_in_dir": str(DEFAULT_IN_DIR),
+            "default_out_dir": str(DEFAULT_OUT_DIR),
+        }
+
+    def _broadcast_health(self) -> None:
+        self.ws.broadcast_sync({"type": "health_updated", "health": self.get_health()})
+
+    # ------------------------------------------------------------------ uploads
+    def list_uploads(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return [
+                self.uploads[uid].to_public()
+                for uid in reversed(self.upload_order)
+                if uid in self.uploads
+            ]
+
+    def get_upload(self, upload_id: str) -> UploadRecord | None:
+        with self.lock:
+            return self.uploads.get(upload_id)
+
+    def init_upload(self, filename: str, size_bytes: int) -> UploadRecord:
+        upload_id = uuid.uuid4().hex[:12]
+        safe_name = sanitize_filename(filename)
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        stored_path = UPLOAD_DIR / f"{upload_id}_{safe_name}"
+        rec = UploadRecord(
+            id=upload_id,
+            filename=safe_name,
+            stored_path=str(stored_path),
+            status="uploading",
+            file_size_bytes=max(0, size_bytes),
+            uploaded_bytes=0,
+            progress_percent=0,
+            created_at=now_iso(),
+        )
+        with self.lock:
+            self.uploads[upload_id] = rec
+            self.upload_order.append(upload_id)
+            self._upload_last_push[upload_id] = (time.monotonic(), 0)
+            self._upload_activity[upload_id] = time.monotonic()
+            self._save_uploads_locked()
+        self.ws.broadcast_sync({"type": "upload_updated", "upload": rec.to_public()})
+        self._broadcast_health()
+        return rec
+
+    def update_upload_progress(self, upload_id: str, uploaded_bytes: int) -> None:
+        should_push = False
+        public_data: dict[str, Any] | None = None
+        waiting_tasks: list[dict[str, Any]] = []
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            if not rec or rec.status != "uploading":
+                return
+            self._upload_activity[upload_id] = time.monotonic()
+            rec.uploaded_bytes = uploaded_bytes
+            if rec.file_size_bytes > 0:
+                rec.progress_percent = min(99, int(uploaded_bytes * 100 / rec.file_size_bytes))
+            now_mono = time.monotonic()
+            last_ts, last_pct = self._upload_last_push.get(upload_id, (0.0, -1))
+            if (rec.progress_percent - last_pct >= 2) or (now_mono - last_ts >= 0.35):
+                self._upload_last_push[upload_id] = (now_mono, rec.progress_percent)
+                should_push = True
+                public_data = rec.to_public()
+                for tid in self.task_order:
+                    t = self.tasks.get(tid)
+                    if t and t.upload_id == upload_id and t.status == "waiting_upload":
+                        t.stage_message = f"等待文件上传 ({rec.progress_percent}%)..."
+                        waiting_tasks.append(t.to_public())
+        if should_push and public_data is not None:
+            self.ws.broadcast_sync({"type": "upload_updated", "upload": public_data})
+            for t_pub in waiting_tasks:
+                self.ws.broadcast_sync({"type": "task_updated", "task": t_pub})
+
+    def mark_upload_ready(self, upload_id: str, total_bytes: int) -> UploadRecord:
+        waiting_tasks: list[tuple[str, dict[str, Any]]] = []
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            if not rec:
+                raise HTTPException(status_code=404, detail="上传记录不存在")
+            self._upload_activity.pop(upload_id, None)
+            rec.status = "ready"
+            rec.uploaded_bytes = total_bytes
+            rec.file_size_bytes = total_bytes
+            rec.progress_percent = 100
+            rec.finished_at = now_iso()
+            rec.error = None
+            stored_path = Path(rec.stored_path)
+            duration = probe_media_duration(stored_path)
+            rec.audio_duration_seconds = duration
+            self._save_uploads_locked()
+            upload_public = rec.to_public()
+
+            for tid in self.task_order:
+                t = self.tasks.get(tid)
+                if t and t.upload_id == upload_id and t.status == "waiting_upload":
+                    t.status = "queued"
+                    t.stage_message = "上传完成，已加入转写队列..."
+                    t.file_size_bytes = total_bytes
+                    t.audio_duration_seconds = duration
+                    waiting_tasks.append((t.id, t.to_public()))
+            if waiting_tasks:
+                self._save_tasks_locked()
+
+        self.ws.broadcast_sync({"type": "upload_updated", "upload": upload_public})
+        for tid, t_pub in waiting_tasks:
+            self.ws.broadcast_sync({"type": "task_updated", "task": t_pub})
+            self.work_queue.put(tid)
+        self._broadcast_health()
+        return rec
+
+    def mark_upload_failed(self, upload_id: str, error_msg: str) -> None:
+        failed_tasks: list[dict[str, Any]] = []
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            if not rec or rec.status in {"ready", "failed"}:
+                return
+            self._upload_activity.pop(upload_id, None)
+            rec.status = "failed"
+            rec.error = error_msg
+            rec.finished_at = now_iso()
+            self._save_uploads_locked()
+            upload_public = rec.to_public()
+            stored = Path(rec.stored_path)
+            try:
+                stored.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+            for tid in self.task_order:
+                t = self.tasks.get(tid)
+                if t and t.upload_id == upload_id and t.status == "waiting_upload":
+                    t.status = "failed"
+                    t.stage_message = "上传失败，任务已终止"
+                    t.error = error_msg
+                    t.finished_at = now_iso()
+                    failed_tasks.append(t.to_public())
+            if failed_tasks:
+                self._save_tasks_locked()
+
+        self.ws.broadcast_sync({"type": "upload_updated", "upload": upload_public})
+        for t_pub in failed_tasks:
+            self.ws.broadcast_sync({"type": "task_updated", "task": t_pub})
+        self._broadcast_health()
+
+    def delete_upload(self, upload_id: str) -> None:
+        with self.lock:
+            rec = self.uploads.get(upload_id)
+            if not rec:
+                raise HTTPException(status_code=404, detail="上传文件不存在")
+            if rec.status == "uploading":
+                raise HTTPException(status_code=409, detail="文件正在上传中，无法删除")
+            in_use = any(
+                t.upload_id == upload_id
+                and t.status in {"waiting_upload", "queued", "extracting", "transcribing"}
+                for t in self.tasks.values()
+            )
+            if in_use:
+                raise HTTPException(status_code=409, detail="该文件有未完成的转写任务，无法删除")
+            self.uploads.pop(upload_id, None)
+            if upload_id in self.upload_order:
+                self.upload_order.remove(upload_id)
+            self._save_uploads_locked()
+
+        stored = Path(rec.stored_path)
+        try:
+            if stored.is_file() and UPLOAD_DIR in stored.parents:
+                stored.unlink(missing_ok=True)
+        except Exception:
+            pass
+        self.ws.broadcast_sync({"type": "upload_removed", "upload_id": upload_id})
+        self._broadcast_health()
+
+    # ------------------------------------------------------------------ tasks
+    def list_tasks(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return [
+                self.tasks[tid].to_public()
+                for tid in reversed(self.task_order)
+                if tid in self.tasks
+            ]
+
+    def get_task(self, task_id: str) -> TaskRecord | None:
+        with self.lock:
+            return self.tasks.get(task_id)
+
+    def _enqueue_task(self, rec: TaskRecord, *, push_to_worker: bool = True) -> dict[str, Any]:
+        with self.lock:
+            self.tasks[rec.id] = rec
+            self.task_order.append(rec.id)
+            self._save_tasks_locked()
+            pub = rec.to_public()
+        self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+        if push_to_worker:
+            self.work_queue.put(rec.id)
+        self._broadcast_health()
+        return pub
+
+    def _enqueue_upload_task(self, rec: TaskRecord, upload_id: str) -> dict[str, Any]:
+        push = False
+        with self.lock:
+            latest_up = self.uploads.get(upload_id)
+            if latest_up and latest_up.status == "ready" and rec.status == "waiting_upload":
+                rec.status = "queued"
+                rec.stage_message = "排队等待转写..."
+                rec.file_size_bytes = latest_up.file_size_bytes
+                rec.audio_duration_seconds = latest_up.audio_duration_seconds
+                push = True
+            self.tasks[rec.id] = rec
+            self.task_order.append(rec.id)
+            self._save_tasks_locked()
+            pub = rec.to_public()
+        self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+        if push:
+            self.work_queue.put(rec.id)
+        self._broadcast_health()
+        return pub
+
+    def create_tasks(self, req: CreateTasksRequest) -> list[dict[str, Any]]:
+        if not req.upload_ids and not req.local_paths:
+            raise HTTPException(status_code=400, detail="请至少选择一个上传文件或填写服务端本机路径")
+
+        out_dir_str = clean_user_path(req.output_dir)
+        out_dir = Path(out_dir_str).expanduser().resolve() if out_dir_str else DEFAULT_OUT_DIR
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        created: list[dict[str, Any]] = []
+
+        # 1. From upload library (ready or still uploading)
+        for uid in req.upload_ids:
+            with self.lock:
+                up = self.uploads.get(uid)
+            if not up:
+                raise HTTPException(status_code=404, detail=f"上传文件不存在: {uid}")
+            if up.status == "failed":
+                raise HTTPException(status_code=400, detail=f"文件上传失败，无法创建任务: {up.filename}")
+            if up.status == "ready" and not Path(up.stored_path).is_file():
+                raise HTTPException(status_code=400, detail=f"上传文件已丢失: {up.filename}")
+
+            task_id = uuid.uuid4().hex[:12]
+            out_path = unique_output_path(out_dir, Path(up.filename).stem, req.format)
+            is_uploading = up.status == "uploading"
+            rec = TaskRecord(
+                id=task_id,
+                source_type="upload",
+                source_label=up.filename,
+                input_path=up.stored_path,
+                output_path=str(out_path),
+                format=req.format,
+                timestamps=req.timestamps,
+                hotword=req.hotword.strip(),
+                batch_size_s=req.batch_size_s,
+                status="waiting_upload" if is_uploading else "queued",
+                progress_percent=0,
+                stage_message=(
+                    f"等待上传完成 ({up.progress_percent}%)..." if is_uploading else "排队等待转写..."
+                ),
+                created_at=now_iso(),
+                upload_id=up.id,
+                file_size_bytes=up.file_size_bytes,
+                audio_duration_seconds=up.audio_duration_seconds,
+            )
+            # Insert atomically and re-check under lock in case upload finished during setup
+            created.append(self._enqueue_upload_task(rec, uid))
+
+        # 2. From server local paths
+        resolved_files: list[Path] = []
+        for raw in req.local_paths:
+            cleaned = clean_user_path(raw)
+            if not cleaned:
+                continue
+            target = Path(cleaned).expanduser().resolve()
+            if not target.exists():
+                raise HTTPException(status_code=400, detail=f"服务端路径不存在: {cleaned}")
+            if target.is_dir():
+                iterator = target.rglob("*") if req.recursive else target.iterdir()
+                matched = sorted(
+                    p for p in iterator if p.is_file() and p.suffix.lower() in MEDIA_EXTENSIONS
+                )
+                if not matched:
+                    raise HTTPException(status_code=400, detail=f"文件夹内未找到音视频文件: {target}")
+                resolved_files.extend(matched)
+            elif target.is_file():
+                resolved_files.append(target)
+            else:
+                raise HTTPException(status_code=400, detail=f"不支持的路径类型: {target}")
+
+        for file_path in resolved_files:
+            task_id = uuid.uuid4().hex[:12]
+            out_path = unique_output_path(out_dir, file_path.stem, req.format)
+            rec = TaskRecord(
+                id=task_id,
+                source_type="local_path",
+                source_label=str(file_path),
+                input_path=str(file_path),
+                output_path=str(out_path),
+                format=req.format,
+                timestamps=req.timestamps,
+                hotword=req.hotword.strip(),
+                batch_size_s=req.batch_size_s,
+                status="queued",
+                progress_percent=0,
+                stage_message="排队等待转写...",
+                created_at=now_iso(),
+                file_size_bytes=file_path.stat().st_size,
+                audio_duration_seconds=probe_media_duration(file_path),
+            )
+            created.append(self._enqueue_task(rec, push_to_worker=True))
+
+        return created
+
+    def retranscribe_task(self, task_id: str, req: RetranscribeRequest) -> dict[str, Any]:
+        with self.lock:
+            old = self.tasks.get(task_id)
+        if not old:
+            raise HTTPException(status_code=404, detail="原任务不存在")
+        src_path = Path(old.input_path)
+        if not src_path.is_file():
+            raise HTTPException(status_code=400, detail="原音视频文件已不存在，无法重转")
+
+        out_dir = Path(old.output_path).parent
+        stem = Path(old.source_label).stem if old.source_type == "upload" else src_path.stem
+        new_id = uuid.uuid4().hex[:12]
+        out_path = unique_output_path(out_dir, stem, req.format)
+        rec = TaskRecord(
+            id=new_id,
+            source_type=old.source_type,
+            source_label=old.source_label,
+            input_path=str(src_path),
+            output_path=str(out_path),
+            format=req.format,
+            timestamps=req.timestamps,
+            hotword=req.hotword.strip(),
+            batch_size_s=req.batch_size_s,
+            status="queued",
+            progress_percent=0,
+            stage_message="排队等待转写...",
+            created_at=now_iso(),
+            upload_id=old.upload_id,
+            file_size_bytes=src_path.stat().st_size,
+            audio_duration_seconds=old.audio_duration_seconds,
+        )
+        return self._enqueue_task(rec, push_to_worker=True)
+
+    def delete_task(self, task_id: str) -> None:
+        with self.lock:
+            rec = self.tasks.get(task_id)
+            if not rec:
+                raise HTTPException(status_code=404, detail="任务不存在")
+            if self.active_task_id == task_id or rec.status in {"extracting", "transcribing"}:
+                raise HTTPException(status_code=409, detail="正在执行中的任务无法删除")
+            self.cancelled_ids.add(task_id)
+            self.tasks.pop(task_id, None)
+            if task_id in self.task_order:
+                self.task_order.remove(task_id)
+            self._save_tasks_locked()
+
+        self.ws.broadcast_sync({"type": "task_removed", "task_id": task_id})
+        self._broadcast_health()
+
+    def _update_task(self, task_id: str, *, persist: bool = True, **updates: Any) -> None:
+        pub: dict[str, Any] | None = None
+        with self.lock:
+            rec = self.tasks.get(task_id)
+            if not rec:
+                return
+            for k, v in updates.items():
+                setattr(rec, k, v)
+            if persist:
+                self._save_tasks_locked()
+            pub = rec.to_public()
+        if pub is not None:
+            self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+
+    def _worker_loop(self) -> None:
+        while not self._stop_event.is_set():
+            task_id = self.work_queue.get()
+            if task_id == "__STOP__":
+                self.work_queue.task_done()
+                break
+            try:
+                with self.lock:
+                    if task_id in self.cancelled_ids or task_id not in self.tasks:
+                        continue
+                    rec = self.tasks[task_id]
+                    self.active_task_id = task_id
+                    rec.status = "extracting"
+                    rec.progress_percent = 3
+                    rec.stage_message = "正在提取 16kHz 音频..."
+                    rec.started_at = now_iso()
+                    self._save_tasks_locked()
+                    pub = rec.to_public()
+                self.ws.broadcast_sync({"type": "task_updated", "task": pub})
+                self._broadcast_health()
+
+                assert self.engine is not None
+                input_path = Path(rec.input_path)
+                output_path = Path(rec.output_path)
+                if not input_path.is_file():
+                    raise RuntimeError(f"输入文件不存在: {input_path}")
+
+                def on_progress(stage: str, pct: int, msg: str) -> None:
+                    status = "extracting" if stage == "extracting" else "transcribing"
+                    self._update_task(
+                        task_id,
+                        persist=False,
+                        status=status,
+                        progress_percent=pct,
+                        stage_message=msg,
+                    )
+
+                res = self.engine.transcribe(
+                    input_path,
+                    output_path,
+                    fmt=rec.format,
+                    timestamps=rec.timestamps,
+                    hotword=rec.hotword,
+                    batch_size_s=rec.batch_size_s,
+                    on_progress=on_progress,
+                )
+
+                preview = res.content.strip()
+                if len(preview) > 260:
+                    preview = preview[:260] + "..."
+
+                self._update_task(
+                    task_id,
+                    persist=True,
+                    status="completed",
+                    progress_percent=100,
+                    stage_message="转写完成",
+                    finished_at=now_iso(),
+                    audio_duration_seconds=res.audio_duration_seconds,
+                    extract_seconds=res.extract_seconds,
+                    transcribe_seconds=res.transcribe_seconds,
+                    total_seconds=res.total_seconds,
+                    text_preview=preview,
+                    error=None,
+                )
+            except Exception as exc:
+                self._update_task(
+                    task_id,
+                    persist=True,
+                    status="failed",
+                    stage_message="转写失败",
+                    finished_at=now_iso(),
+                    error=str(exc),
+                )
+            finally:
+                with self.lock:
+                    if self.active_task_id == task_id:
+                        self.active_task_id = None
+                self._broadcast_health()
+                self.work_queue.task_done()
