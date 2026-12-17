@@ -33,6 +33,7 @@ def create_app(cfg: dict[str, Any], users: list[UserConfig]) -> FastAPI:
         try:
             yield
         finally:
+            print("[voice2txt-server] HTTP 已停止接收新连接，开始优雅停止...", flush=True)
             manager.stop()
 
     app = FastAPI(title="Voice2Txt Local Service", lifespan=lifespan)

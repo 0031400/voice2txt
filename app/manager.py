@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import json
 import os
 import queue
@@ -61,6 +62,10 @@ def user_inbox_dir(username: str) -> Path:
 def user_out_dir(username: str) -> Path:
     """Per-user output directory: out/<username>/."""
     return DEFAULT_OUT_DIR / username
+
+
+class _DownloadStopped(Exception):
+    """Raised from a yt-dlp progress hook when the service is shutting down."""
 
 
 class ServiceManager:
@@ -163,15 +168,65 @@ class ServiceManager:
             )
 
     def stop(self) -> None:
+        """Graceful shutdown: HTTP is already stopped; stop workers in order, then release the model."""
+        if self._stop_event.is_set():
+            return
+        print("[voice2txt-server] 正在停止后台任务（上传清理 / 下载 / 转写）...", flush=True)
         self._stop_event.set()
-        self.work_queue.put("__STOP__")
-        self.download_queue.put("__STOP__")
-        if self._worker and self._worker.is_alive():
-            self._worker.join(timeout=3)
+
+        with self.lock:
+            active = self.active_task_id
+            if active:
+                # Interrupt the running task; _finish_cancelled_task() will put it back to queued.
+                self.cancel_requested.add(active)
+
+        # 1) upload reaper thread
         if self._reaper and self._reaper.is_alive():
-            self._reaper.join(timeout=2)
+            self._reaper.join(timeout=3)
+
+        # 2) download worker: in-flight downloads abort at the next yt-dlp progress callback
+        self.download_queue.put("__STOP__")
         if self._download_worker and self._download_worker.is_alive():
-            self._download_worker.join(timeout=2)
+            self._download_worker.join(timeout=10)
+            if self._download_worker.is_alive():
+                print("[voice2txt-server] 下载线程未在超时内退出，将由进程退出终止", flush=True)
+
+        # 3) transcription worker: running task is requeued so it resumes on next startup
+        self.work_queue.put("__STOP__")
+        if self._worker and self._worker.is_alive():
+            self._worker.join(timeout=20)
+            if self._worker.is_alive():
+                print(
+                    "[voice2txt-server] 转写线程未在超时内退出，跳过模型释放（进程退出时由系统回收）",
+                    flush=True,
+                )
+                return
+
+        # 4) release the model last
+        self._unload_engine()
+        print("[voice2txt-server] 后台任务与模型已停止，服务关闭完成", flush=True)
+
+    def _unload_engine(self) -> None:
+        with self.lock:
+            engine = self.engine
+            self.engine = None
+            if engine is not None:
+                self.model_status = "stopped"
+        if engine is None:
+            return
+        try:
+            del engine
+        except Exception:
+            pass
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+        print("[voice2txt-server] 模型已卸载释放", flush=True)
 
     def _reaper_loop(self) -> None:
         """Mark uploads whose client vanished mid-upload as failed."""
@@ -650,6 +705,8 @@ class ServiceManager:
                 break
             try:
                 self._process_download(upload_id)
+            except _DownloadStopped:
+                self.mark_upload_failed(upload_id, "服务关闭，下载已中断")
             except Exception as exc:  # safety net
                 self.mark_upload_failed(upload_id, f"下载失败: {self._short_ytdlp_error(exc)}")
             finally:
@@ -670,6 +727,8 @@ class ServiceManager:
         out_dir.mkdir(parents=True, exist_ok=True)
 
         def progress_hook(d: dict[str, Any]) -> None:
+            if self._stop_event.is_set():
+                raise _DownloadStopped()
             status = d.get("status")
             if status == "downloading":
                 downloaded = int(d.get("downloaded_bytes") or 0)
@@ -683,6 +742,8 @@ class ServiceManager:
                     self.update_download_progress(upload_id, 0, 0, force=True, postprocess=True)
 
         def pp_hook(d: dict[str, Any]) -> None:
+            if self._stop_event.is_set():
+                raise _DownloadStopped()
             if d.get("status") == "started":
                 self.update_download_progress(upload_id, 0, 0, force=True, postprocess=True)
 
@@ -1061,10 +1122,20 @@ class ServiceManager:
                     out_path.unlink(missing_ok=True)
             except Exception:
                 pass
-            rec.status = "cancelled"
-            rec.stage_message = "已取消"
-            rec.error = None
-            rec.finished_at = now_iso()
+            if self._stop_event.is_set():
+                # Service is shutting down: put the interrupted task back to queued so the
+                # next startup resumes it automatically.
+                rec.status = "queued"
+                rec.progress_percent = 0
+                rec.stage_message = "服务停止，将在下次启动后继续排队"
+                rec.started_at = None
+                rec.finished_at = None
+                rec.error = None
+            else:
+                rec.status = "cancelled"
+                rec.stage_message = "已取消"
+                rec.error = None
+                rec.finished_at = now_iso()
             self._save_tasks_locked()
             pub = rec.to_public()
         if pub is not None:

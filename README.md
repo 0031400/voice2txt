@@ -141,7 +141,8 @@ uv run python main.py "D:\path\to\input.mp4" "out\output.srt"
   - `waiting_upload`、`queued` 状态的任务立即取消；`extracting` / `transcribing` 状态的任务先显示「正在停止任务...」，在下一个检查点中断（ffmpeg 提取进程会被直接终止，识别在当前分段批次结束后中止）
   - 取消后任务状态为 `cancelled`（已取消），不会产生输出文件，可重新转写或删除；管理员可停止 / 取消所有用户的任务
 - **任务结果**：在线查看、复制全文、下载文件、按相同参数重新转写、删除记录
-- **持久化**：任务与上传记录保存在 `tmp/tasks.json`、`tmp/uploads.json`；服务重启时未完成任务会标记为中断
+- **优雅停止**：收到退出信号（终端 Ctrl+C，或 Ctrl+Break / SIGTERM）后按顺序停止：① uvicorn 先停止接收新的 HTTP 连接并等待在途请求（`timeout_graceful_shutdown=10` 秒）；② 停止上传超时清理线程；③ 中断进行中的 yt-dlp 下载并清理半成品，标记为「服务关闭，下载已中断」；④ 请求转写线程中断当前任务（ffmpeg 进程被终止、识别在下一检查点中止），该任务会写回 `queued` 状态，下次启动时自动重新排队继续；已排队的任务保持 `queued`；⑤ 最后卸载释放模型（`engine=None` + `gc.collect()` + 清理 CUDA 缓存），日志依次输出「HTTP 已停止接收新连接 → 正在停止后台任务 → 模型已卸载释放 → 服务关闭完成」
+- **持久化**：任务与上传记录保存在 `tmp/tasks.json`、`tmp/uploads.json`；服务重启时未完成任务会标记为中断（优雅停止时被中断的运行中任务会恢复为 `queued` 并在启动后继续执行）
 
 ## 主要 API
 
